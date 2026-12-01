@@ -1,0 +1,93 @@
+{
+  "clip": "IMG_1100.MOV",
+  "note": "Copied from phone_IMG_1099.json: IMG_1100 was filmed 3 minutes later from the same phone position (checked by eye, outline drawn on IMG_1100 frames 600 and 3600). IMG_1100 has no labels. net_base_y is the image row where the net meets the floor: people whose feet are above it are on the far side.",
+  "image_width": 1920,
+  "image_height": 1080,
+  "net_base_y": 733,
+  "polygon": [
+    [
+      773,
+      636
+    ],
+    [
+      838,
+      635
+    ],
+    [
+      1121,
+      631
+    ],
+    [
+      1143,
+      631
+    ],
+    [
+      1187,
+      630
+    ],
+    [
+      1193,
+      632
+    ],
+    [
+      1205,
+      638
+    ],
+    [
+      1242,
+      654
+    ],
+    [
+      1260,
+      663
+    ],
+    [
+      1426,
+      737
+    ],
+    [
+      1684,
+      853
+    ],
+    [
+      1821,
+      914
+    ],
+    [
+      1912,
+      955
+    ],
+    [
+      1920,
+      1005
+    ],
+    [
+      1920,
+      1080
+    ],
+    [
+      0,
+      1080
+    ],
+    [
+      0,
+      1028
+    ],
+    [
+      64,
+      976
+    ],
+    [
+      671,
+      676
+    ],
+    [
+      745,
+      639
+    ],
+    [
+      751,
+      636
+    ]
+  ]
+}
