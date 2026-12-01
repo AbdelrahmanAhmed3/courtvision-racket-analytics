@@ -1,0 +1,65 @@
+{
+  "clip": "IMG_1102.MOV",
+  "note": "Court floor projected from the court points marked in evaluation/labels (first segment with a court), clipped to the picture; not traced by eye. net_base_y is the image row where the net meets the floor: people whose feet are above it are on the far side.",
+  "image_width": 1080,
+  "image_height": 1920,
+  "net_base_y": 1190,
+  "polygon": [
+    [
+      607,
+      1077
+    ],
+    [
+      759,
+      1076
+    ],
+    [
+      764,
+      1079
+    ],
+    [
+      803,
+      1100
+    ],
+    [
+      1016,
+      1212
+    ],
+    [
+      1074,
+      1243
+    ],
+    [
+      1080,
+      1262
+    ],
+    [
+      1080,
+      1920
+    ],
+    [
+      0,
+      1920
+    ],
+    [
+      0,
+      1269
+    ],
+    [
+      0,
+      1250
+    ],
+    [
+      148,
+      1172
+    ],
+    [
+      232,
+      1128
+    ],
+    [
+      326,
+      1079
+    ]
+  ]
+}
