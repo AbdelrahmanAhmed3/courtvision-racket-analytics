@@ -104,7 +104,9 @@ def load_rallies(path: str, size: str) -> tuple:
     for segment in segments:
         cached = tracks["segments"][str(segment.start)]
         players[segment.start] = tracked_players(segment, cached, labels.fps)
-        rows[segment.start] = candidate_rows(segment, cached, players[segment.start])
+        rows[segment.start] = candidate_rows(
+            segment, cached, players[segment.start], labels
+        )
     return labels, tracks, segments, players, rows
 
 
@@ -117,7 +119,7 @@ def tracked_players(segment, cached: dict, fps: float) -> dict:
     return replay_tracker(FixedCountTracker, boxes, frames, fps)
 
 
-def candidate_rows(segment, cached: dict, players: dict) -> list[tuple]:
+def candidate_rows(segment, cached: dict, players: dict, labels) -> list[tuple]:
     """(frame, features, label, nearest track ID) per candidate in the segment.
 
     Outside the rally nothing is labelled, so every candidate there is "none".
@@ -125,7 +127,9 @@ def candidate_rows(segment, cached: dict, players: dict) -> list[tuple]:
     ball = [BallPoint(f, x, y, 0.0 if x is None else 1.0) for f, x, y in cached["ball"]]
     rows = []
     estimate = court_estimate(segment.court_points)
-    for candidate in candidate_features(ball, players, estimate):
+    for candidate in candidate_features(
+        ball, players, estimate, labels.fps, labels.height
+    ):
         frame = candidate.frame
         near_events = [
             (abs(event.frame - frame), event.kind)
