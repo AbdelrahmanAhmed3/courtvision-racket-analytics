@@ -1,0 +1,611 @@
+{
+ "video": "IMG_1083.MOV",
+ "source_url": "",
+ "fps": 29.988602906258905,
+ "width": 1080,
+ "height": 1920,
+ "frame_count": 2105,
+ "box_interval": null,
+ "coach_feeds": false,
+ "segments": [
+  {
+   "start": 0,
+   "end": 380,
+   "status": "skip",
+   "rally_start": null,
+   "rally_end": null,
+   "events": [],
+   "boxes": {},
+   "reviewed_box_frames": [],
+   "court_points": null
+  },
+  {
+   "start": 380,
+   "end": 715,
+   "status": "label",
+   "rally_start": 392,
+   "rally_end": 710,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 392,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 418,
+     "player": null,
+     "x": 443.73333333333335,
+     "y": 1213.8666666666666,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 433,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "lob"
+    },
+    {
+     "kind": "impact",
+     "frame": 483,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 497,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "forehand_volley"
+    },
+    {
+     "kind": "impact",
+     "frame": 520,
+     "player": 3,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 548,
+     "player": null,
+     "x": 919.4666666666667,
+     "y": 1258.6666666666667,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 552,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "forehand"
+    },
+    {
+     "kind": "impact",
+     "frame": 580,
+     "player": 3,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 609,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 639,
+     "player": 3,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 653,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    }
+   ],
+   "boxes": {
+    "390": [
+     {
+      "x1": 320.7539367675781,
+      "y1": 964.3756713867188,
+      "x2": 366.1656188964844,
+      "y2": 1084.477783203125,
+      "player": 3
+     },
+     {
+      "x1": 431.05029296875,
+      "y1": 964.6192626953125,
+      "x2": 466.4046630859375,
+      "y2": 1027.279541015625,
+      "player": 4
+     }
+    ],
+    "392": [
+     {
+      "x1": 320.984130859375,
+      "y1": 962.7075805664062,
+      "x2": 362.5992431640625,
+      "y2": 1079.9849853515625,
+      "player": 3
+     },
+     {
+      "x1": 433.7232360839844,
+      "y1": 964.9920043945312,
+      "x2": 465.9502258300781,
+      "y2": 1032.4515380859375,
+      "player": 4
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    390,
+    392
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     198.4,
+     1047.4666666666667
+    ],
+    "far_right_service_intersection": [
+     723.2,
+     1047.4666666666667
+    ],
+    "far_service_center": [
+     462.93333333333334,
+     1049.6
+    ],
+    "near_service_center": [
+     192.0,
+     1454.9333333333334
+    ],
+    "right_net_point": [
+     849.0666666666667,
+     1105.0666666666666
+    ],
+    "net_center": [
+     422.4,
+     1113.6
+    ]
+   }
+  },
+  {
+   "start": 715,
+   "end": 988,
+   "status": "skip",
+   "rally_start": null,
+   "rally_end": null,
+   "events": [],
+   "boxes": {},
+   "reviewed_box_frames": [],
+   "court_points": null
+  },
+  {
+   "start": 988,
+   "end": 1204,
+   "status": "label",
+   "rally_start": 1068,
+   "rally_end": 1202,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 1068,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 1096,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 1110,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 1132,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 1154,
+     "player": null,
+     "x": 187.73333333333332,
+     "y": 1269.3333333333333,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 1169,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 1190,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 1200,
+     "player": null,
+     "x": 631.4666666666667,
+     "y": 1092.2666666666667,
+     "stroke": null
+    }
+   ],
+   "boxes": {
+    "1066": [
+     {
+      "x1": 930.5634765625,
+      "y1": 988.1482543945312,
+      "x2": 1080.0,
+      "y2": 1549.0496826171875,
+      "player": 2
+     },
+     {
+      "x1": 300.3304138183594,
+      "y1": 956.289306640625,
+      "x2": 343.2737731933594,
+      "y2": 1077.2554931640625,
+      "player": 3
+     },
+     {
+      "x1": 597.625244140625,
+      "y1": 958.6219482421875,
+      "x2": 635.1262817382812,
+      "y2": 1039.466552734375,
+      "player": 4
+     }
+    ],
+    "1068": [
+     {
+      "x1": 936.5179443359375,
+      "y1": 1003.6240844726562,
+      "x2": 1080.0,
+      "y2": 1562.1513671875,
+      "player": 2
+     },
+     {
+      "x1": 298.75341796875,
+      "y1": 955.4613647460938,
+      "x2": 343.0267333984375,
+      "y2": 1077.643310546875,
+      "player": 3
+     },
+     {
+      "x1": 590.8076171875,
+      "y1": 955.5783081054688,
+      "x2": 644.5884399414062,
+      "y2": 1042.889892578125,
+      "player": 4
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    1066,
+    1068
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     200.53333333333333,
+     1043.2
+    ],
+    "far_right_service_intersection": [
+     725.3333333333334,
+     1043.2
+    ],
+    "far_service_center": [
+     465.06666666666666,
+     1045.3333333333333
+    ],
+    "near_service_center": [
+     192.0,
+     1420.8
+    ],
+    "right_net_point": [
+     853.3333333333334,
+     1096.5333333333333
+    ],
+    "net_center": [
+     426.6666666666667,
+     1102.9333333333334
+    ]
+   }
+  },
+  {
+   "start": 1204,
+   "end": 1478,
+   "status": "skip",
+   "rally_start": null,
+   "rally_end": null,
+   "events": [],
+   "boxes": {},
+   "reviewed_box_frames": [],
+   "court_points": null
+  },
+  {
+   "start": 1478,
+   "end": 1676,
+   "status": "label",
+   "rally_start": 1485,
+   "rally_end": 1654,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 1485,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 1511,
+     "player": null,
+     "x": 524.8,
+     "y": 1271.4666666666667,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 1523,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "lob"
+    },
+    {
+     "kind": "impact",
+     "frame": 1573,
+     "player": 3,
+     "x": null,
+     "y": null,
+     "stroke": null
+    }
+   ],
+   "boxes": {
+    "1485": [
+     {
+      "x1": 325.2479248046875,
+      "y1": 949.4459838867188,
+      "x2": 367.1079406738281,
+      "y2": 1056.6904296875,
+      "player": 3
+     },
+     {
+      "x1": 435.81280517578125,
+      "y1": 955.878173828125,
+      "x2": 467.51666259765625,
+      "y2": 1020.6908569335938,
+      "player": 4
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    1485
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     200.53333333333333,
+     1043.2
+    ],
+    "far_right_service_intersection": [
+     725.3333333333334,
+     1043.2
+    ],
+    "far_service_center": [
+     465.06666666666666,
+     1045.3333333333333
+    ],
+    "near_service_center": [
+     192.0,
+     1420.8
+    ],
+    "right_net_point": [
+     853.3333333333334,
+     1096.5333333333333
+    ],
+    "net_center": [
+     426.6666666666667,
+     1102.9333333333334
+    ]
+   }
+  },
+  {
+   "start": 1676,
+   "end": 1852,
+   "status": "skip",
+   "rally_start": null,
+   "rally_end": null,
+   "events": [],
+   "boxes": {},
+   "reviewed_box_frames": [],
+   "court_points": null
+  },
+  {
+   "start": 1852,
+   "end": 2079,
+   "status": "label",
+   "rally_start": 1853,
+   "rally_end": 2070,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 1853,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 1878,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 1899,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 1928,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 1955,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 1969,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 1998,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 2022,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 2039,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    }
+   ],
+   "boxes": {
+    "1853": [
+     {
+      "x1": 285.0824890136719,
+      "y1": 947.7488403320312,
+      "x2": 331.3140563964844,
+      "y2": 1071.303466796875,
+      "player": 3
+     },
+     {
+      "x1": 558.1513671875,
+      "y1": 946.3632202148438,
+      "x2": 597.6851806640625,
+      "y2": 1031.9327392578125,
+      "player": 4
+     },
+     {
+      "x1": 1030.2603759765625,
+      "y1": 1241.60791015625,
+      "x2": 1080.0,
+      "y2": 1387.2935791015625,
+      "player": 2
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    1853
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     177.06666666666666,
+     1034.6666666666667
+    ],
+    "far_right_service_intersection": [
+     712.5333333333333,
+     1038.9333333333334
+    ],
+    "far_service_center": [
+     448.0,
+     1034.6666666666667
+    ],
+    "near_service_center": [
+     179.2,
+     1414.4
+    ],
+    "right_net_point": [
+     834.1333333333333,
+     1092.2666666666667
+    ],
+    "net_center": [
+     405.3333333333333,
+     1096.5333333333333
+    ]
+   }
+  },
+  {
+   "start": 2079,
+   "end": 2105,
+   "status": "skip",
+   "rally_start": null,
+   "rally_end": null,
+   "events": [],
+   "boxes": {},
+   "reviewed_box_frames": [],
+   "court_points": null
+  }
+ ],
+ "schema_version": 6
+}

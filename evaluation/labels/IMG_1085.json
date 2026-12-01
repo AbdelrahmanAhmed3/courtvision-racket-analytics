@@ -1,0 +1,239 @@
+{
+ "video": "IMG_1085.MOV",
+ "source_url": "",
+ "fps": 29.988193624557262,
+ "width": 1920,
+ "height": 1080,
+ "frame_count": 635,
+ "box_interval": null,
+ "coach_feeds": false,
+ "segments": [
+  {
+   "start": 0,
+   "end": 635,
+   "status": "label",
+   "rally_start": 76,
+   "rally_end": 535,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 76,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "serve"
+    },
+    {
+     "kind": "bounce",
+     "frame": 106,
+     "player": null,
+     "x": 662.4,
+     "y": 622.0799999999999,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 116,
+     "player": 3,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 142,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "backhand_volley"
+    },
+    {
+     "kind": "bounce",
+     "frame": 174,
+     "player": null,
+     "x": 862.0799999999999,
+     "y": 608.64,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 186,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "hidden_bounce",
+     "frame": 259,
+     "player": null,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 268,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 301,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 323,
+     "player": null,
+     "x": 602.88,
+     "y": 750.7199999999999,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 342,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "forehand"
+    },
+    {
+     "kind": "impact",
+     "frame": 376,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 412,
+     "player": null,
+     "x": 1766.3999999999999,
+     "y": 919.68,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 424,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "unsure"
+    },
+    {
+     "kind": "impact",
+     "frame": 443,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "wall_rebound",
+     "frame": 459,
+     "player": null,
+     "x": 26.88,
+     "y": 754.56,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 459,
+     "player": null,
+     "x": 23.04,
+     "y": 754.56,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 474,
+     "player": 1,
+     "x": null,
+     "y": null,
+     "stroke": "glass"
+    },
+    {
+     "kind": "bounce",
+     "frame": 534,
+     "player": null,
+     "x": 1130.8799999999999,
+     "y": 679.68,
+     "stroke": null
+    }
+   ],
+   "boxes": {
+    "76": [
+     {
+      "x1": 365.4801025390625,
+      "y1": 519.6978149414062,
+      "x2": 705.265625,
+      "y2": 1072.87890625,
+      "player": 1
+     },
+     {
+      "x1": 853.4388427734375,
+      "y1": 487.99127197265625,
+      "x2": 965.1768798828125,
+      "y2": 763.494873046875,
+      "player": 2
+     },
+     {
+      "x1": 974.428955078125,
+      "y1": 519.6304321289062,
+      "x2": 1009.24072265625,
+      "y2": 604.89404296875,
+      "player": 4
+     },
+     {
+      "x1": 741.7379760742188,
+      "y1": 527.269287109375,
+      "x2": 777.2035522460938,
+      "y2": 593.0776977539062,
+      "player": 3
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    76
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     633.5999999999999,
+     614.4
+    ],
+    "far_right_service_intersection": [
+     1155.84,
+     606.7199999999999
+    ],
+    "far_service_center": [
+     898.56,
+     610.56
+    ],
+    "near_service_center": [
+     508.79999999999995,
+     961.92
+    ],
+    "left_net_point": [
+     414.71999999999997,
+     666.24
+    ],
+    "right_net_point": [
+     1269.12,
+     652.8
+    ],
+    "net_center": [
+     839.04,
+     664.3199999999999
+    ]
+   }
+  }
+ ],
+ "schema_version": 6
+}

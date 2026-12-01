@@ -1,0 +1,146 @@
+{
+ "video": "IMG_1084.MOV",
+ "source_url": "",
+ "fps": 29.987709954936502,
+ "width": 1920,
+ "height": 1080,
+ "frame_count": 366,
+ "box_interval": null,
+ "coach_feeds": false,
+ "segments": [
+  {
+   "start": 0,
+   "end": 366,
+   "status": "label",
+   "rally_start": 95,
+   "rally_end": 328,
+   "events": [
+    {
+     "kind": "impact",
+     "frame": 95,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 119,
+     "player": null,
+     "x": 1061.76,
+     "y": 752.64,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 134,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "lob"
+    },
+    {
+     "kind": "impact",
+     "frame": 160,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "impact",
+     "frame": 183,
+     "player": 2,
+     "x": null,
+     "y": null,
+     "stroke": "forehand_volley"
+    },
+    {
+     "kind": "impact",
+     "frame": 215,
+     "player": 4,
+     "x": null,
+     "y": null,
+     "stroke": null
+    },
+    {
+     "kind": "bounce",
+     "frame": 220,
+     "player": null,
+     "x": 1205.76,
+     "y": 685.4399999999999,
+     "stroke": null
+    }
+   ],
+   "boxes": {
+    "85": [
+     {
+      "x1": 827.4786987304688,
+      "y1": 525.0762939453125,
+      "x2": 866.3336791992188,
+      "y2": 641.1837768554688,
+      "player": 3
+     },
+     {
+      "x1": 927.08544921875,
+      "y1": 510.0482482910156,
+      "x2": 964.4349365234375,
+      "y2": 588.8977661132812,
+      "player": 4
+     }
+    ],
+    "95": [
+     {
+      "x1": 827.455322265625,
+      "y1": 525.5720825195312,
+      "x2": 863.8777465820312,
+      "y2": 640.8717651367188,
+      "player": 3
+     },
+     {
+      "x1": 942.9502563476562,
+      "y1": 529.3804931640625,
+      "x2": 976.2293090820312,
+      "y2": 596.7295532226562,
+      "player": 4
+     }
+    ]
+   },
+   "reviewed_box_frames": [
+    85,
+    95
+   ],
+   "court_points": {
+    "far_left_service_intersection": [
+     712.3199999999999,
+     616.3199999999999
+    ],
+    "far_right_service_intersection": [
+     1226.8799999999999,
+     612.4799999999999
+    ],
+    "far_service_center": [
+     965.7599999999999,
+     616.3199999999999
+    ],
+    "near_service_center": [
+     906.2399999999999,
+     959.9999999999999
+    ],
+    "left_net_point": [
+     528.0,
+     673.92
+    ],
+    "right_net_point": [
+     1395.84,
+     660.4799999999999
+    ],
+    "net_center": [
+     956.16,
+     666.24
+    ]
+   }
+  }
+ ],
+ "schema_version": 6
+}
