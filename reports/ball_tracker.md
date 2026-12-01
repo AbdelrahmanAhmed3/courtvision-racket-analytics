@@ -496,8 +496,8 @@ either side, so position can't say who is who.
 
 - **#97:** name the near hitter from the swing.
 - **#96:** find the far players.
-- **#94:** ball speed that doesn't depend on picture size or frame rate, and one
-  model trained on broadcast and phone rallies together.
+- **#94:** one model trained on broadcast and phone rallies together (the units
+  are done: see the section below).
 - **#79:** the ball tracker caps everything above; fine-tuning it on padel is the
   biggest lever.
 
@@ -515,6 +515,46 @@ python scripts/train_event_classifier.py --labels $P --size wasb
 python scripts/train_event_classifier.py --labels $P --size wasb --split rallies
 python scripts/train_event_classifier.py --labels $P --size wasb \
     --test-labels evaluation/labels/IMG_1086.json
+```
+
+## Ball inputs in picture heights per second (#94, 2026-12-02)
+
+The event model's ball speeds were in pixels per frame, and its windows in frames
+("the last 4 positions up to 10 frames before"). The same real speed read 1.25
+times faster on the phone (1080p, 30 fps) than on Tapia (720p, 25 fps), and a
+60 fps clip (#108) would halve every window. Now the speeds are in picture
+heights per second and the windows in seconds, set to the old frame counts at
+25 fps (10 frames = 0.4 s); "frames hidden near the candidate" became the share
+hidden. A test films the same bounce at 25 fps in 720p and at 50 fps in 1080p
+and gets the same inputs. The shipped model is retrained on the same ten Tapia
+rallies.
+
+Impact and bounce precision / recall at ±2 frames, boosted trees:
+
+| Trained on → scored on | Impacts before | Impacts after | Bounces before | Bounces after | Hits between points |
+| --- | --- | --- | --- | --- | --- |
+| Tapia, halves | 0.69 / 0.54 | 0.69 / 0.54 | 0.55 / 0.34 | 0.55 / 0.34 | 1 → 1 |
+| Tapia, one rally at a time | 0.71 / 0.54 | 0.71 / 0.54 | 0.67 / 0.42 | 0.67 / 0.42 | 1 → 1 |
+| Tapia → Qatar (30 fps) | 0.60 / 0.50 | 0.62 / 0.67 | 0.33 / 0.40 | 0.40 / 0.40 | 0 → 0 |
+| Tapia → IMG_1089 | 0.31 / 0.25 | 0.29 / 0.21 | 0.39 / 0.22 | 0.27 / 0.12 | 55 → 46 |
+| IMG_1089, one rally at a time | 0.55 / 0.26 | 0.58 / 0.24 | 0.50 / 0.12 | 0.57 / 0.12 | 21 → 22 |
+| Tapia → IMG_1086 | 0.60 / 0.40 | 0.83 / 0.33 | – | 1.00 / 0.14 | 1 → 1 |
+
+- **Tapia is unchanged, as it must be:** within one video the new inputs are the
+  old ones times a constant, and the trees only use their order.
+- **Qatar, the other 25-vs-30 fps broadcast clip, gains:** 8 of its 12 hits found
+  instead of 6, the hitter right on all 8. A small clip, so a hint, not proof.
+- **The phone barely moves.** IMG_1089 impacts lose a few points (3 or 4 of 87
+  impacts: noise), bounces lose more, and 9 fewer hits are reported between
+  points. The units were not what held the phone back: the view is. A ball seen
+  from behind and below moves up the picture as it flies away, where on
+  broadcast it moves across; that needs phone rallies in training (#94 steps 2
+  and 3) and more of them (#108).
+
+```bash
+python scripts/train_event_classifier.py --labels $T --size wasb \
+    --save-model src/courtvision/analytics/ball_events_model.json
+python scripts/train_event_classifier.py --labels $T --size wasb --test-labels $Q
 ```
 
 ## Our court only: the rest of the picture blacked out (2026-12-05, -06)

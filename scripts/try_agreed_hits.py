@@ -178,7 +178,11 @@ def rally_results(path: str, reach: int) -> dict:
         impacts = [
             (e.frame, e.track_id)
             for e in detect_ball_events(
-                ball, players, court_estimate(segment.court_points), labels.fps
+                ball,
+                players,
+                court_estimate(segment.court_points),
+                labels.fps,
+                labels.height,
             )
             if e.kind == "impact" and e.frame in in_rally
         ]
