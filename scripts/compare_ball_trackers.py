@@ -134,7 +134,11 @@ def measure(labels, tracks: dict) -> dict:
         candidates = [
             candidate.frame
             for candidate in candidate_features(
-                points, players, court_estimate(segment.court_points)
+                points,
+                players,
+                court_estimate(segment.court_points),
+                labels.fps,
+                labels.height,
             )
         ]
         for event in segment.events:

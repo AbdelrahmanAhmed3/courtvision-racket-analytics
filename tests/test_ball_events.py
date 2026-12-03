@@ -93,7 +93,9 @@ def test_the_exported_trees_answer_exactly_as_scikit_learn(tmp_path) -> None:
 
 def test_a_bounce_turns_the_ball_from_down_to_up() -> None:
     (bounce,) = [
-        c for c in candidate_features(bounce_track(), {}, COURT) if c.frame == 10
+        c
+        for c in candidate_features(bounce_track(), {}, COURT, 25, 720)
+        if c.frame == 10
     ]
     values = dict(zip(FEATURES, bounce.features, strict=True))
 
@@ -104,7 +106,7 @@ def test_a_bounce_turns_the_ball_from_down_to_up() -> None:
 
 
 def test_the_shipped_model_runs_on_a_track() -> None:
-    events = detect_ball_events(bounce_track(), {}, COURT, fps=25)
+    events = detect_ball_events(bounce_track(), {}, COURT, fps=25, image_height=720)
 
     assert all(isinstance(event, BallEvent) for event in events)
     assert {event.kind for event in events} <= {"impact", "bounce"}
@@ -150,3 +152,39 @@ def test_close_bounces_are_left_alone() -> None:
 
 def test_the_shipped_model_does_not_answer_wall_rebound() -> None:
     assert set(EventModel.load().classes) == {"impact", "bounce", "none"}
+
+
+def test_the_inputs_do_not_change_with_picture_size_or_frame_rate() -> None:
+    """The same bounce filmed at 25 fps in 720p and at 50 fps in 1080p."""
+
+    def bounce(frames_per_tick: int, scale: float) -> list[BallPoint]:
+        return [
+            BallPoint(
+                f,
+                scale * (500 + 10 * f / frames_per_tick),
+                scale * (400 - 12 * abs(f / frames_per_tick - 10)),
+            )
+            for f in range(21 * frames_per_tick)
+        ]
+
+    def features_at_bounce(frames_per_tick: int, scale: float) -> dict:
+        court = court_estimate(
+            [
+                [scale * x, scale * y]
+                for x, y in ([400, 250], [880, 250], [1100, 550], [180, 550])
+            ]
+        )
+        fps, height = 25 * frames_per_tick, round(720 * scale)
+        (candidate,) = [
+            c
+            for c in candidate_features(
+                bounce(frames_per_tick, scale), {}, court, fps, height
+            )
+            if c.frame == 10 * frames_per_tick
+        ]
+        return dict(zip(FEATURES, candidate.features, strict=True))
+
+    slow_small, fast_large = features_at_bounce(1, 1.0), features_at_bounce(2, 1.5)
+    for name in ("speed_in", "speed_out", "dy_in", "dy_out", "court_y"):
+        assert fast_large[name] == pytest.approx(slow_small[name], rel=0.02), name
+    assert fast_large["hidden_share"] == slow_small["hidden_share"] == 0

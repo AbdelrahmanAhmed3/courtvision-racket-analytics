@@ -30,13 +30,16 @@ from courtvision.detectors.tracknet_adapter import BallPoint
 
 PlayersByFrame = Mapping[int, Sequence[tuple[int, Detection]]]
 
+# Speeds are in picture heights per second and the windows below in seconds, so
+# the inputs don't change with the picture's size or the frame rate (#94). The
+# windows are the frame counts first used at 25 fps.
 FEATURES = (
-    "speed_in",  # px per frame, over the last 4 positions up to 10 frames before
-    "speed_out",  # px per frame, over the first 4 positions up to 10 frames after
+    "speed_in",  # over the last VELOCITY_SECONDS of positions up to REACH before
+    "speed_out",  # over the first VELOCITY_SECONDS of positions up to REACH after
     "turn_degrees",  # between the directions before and after
-    "dy_in",  # vertical movement before, px per frame (positive: down the image)
+    "dy_in",  # vertical speed before (positive: down the image)
     "dy_out",
-    "hidden_frames",  # frames within 3 of the candidate without a ball
+    "hidden_share",  # share of frames within HIDDEN_SECONDS without a ball
     "player_distance",  # ball to nearest player box, in box heights
     "box_y",  # height in that box: 0 at the head, 1 at the feet
     "box_x",  # across that box: 0 at its middle, ±0.5 at its sides
@@ -47,6 +50,12 @@ FEATURES = (
     "court_y_change",  # court_y 3-20 frames later minus 3-15 frames before
 )
 NONE = "none"
+REACH_SECONDS = 0.4  # how far from the candidate to look for the ball's path
+VELOCITY_SECONDS = 0.12  # the stretch of path a direction is measured over
+HIDDEN_SECONDS = 0.12
+NEAREST_SECONDS = 0.16  # the ball position taken for the player and court inputs
+EARLY_SECONDS = (0.6, 0.12)  # court_y before the candidate, from and to
+LATE_SECONDS = (0.12, 0.8)  # court_y after it
 DEFAULT_MODEL_PATH = Path(__file__).with_name("ball_events_model.json")
 
 
@@ -182,10 +191,13 @@ def detect_ball_events(
     players_by_frame: PlayersByFrame,
     estimate: HomographyEstimate,
     fps: float,
+    image_height: int,
     model: EventModel | None = None,
 ) -> list[BallEvent]:
     """Every candidate the model calls an impact or a bounce, one per hit."""
-    candidates = candidate_features(ball_points, players_by_frame, estimate)
+    candidates = candidate_features(
+        ball_points, players_by_frame, estimate, fps, image_height
+    )
     if not candidates:
         return []
     model = model or EventModel.load()
@@ -237,6 +249,8 @@ def candidate_features(
     ball_points: Iterable[BallPoint],
     players_by_frame: PlayersByFrame,
     estimate: HomographyEstimate,
+    fps: float,
+    image_height: int,
 ) -> list[Candidate]:
     """FEATURES for every event candidate in a camera shot."""
     points = list(ball_points)
@@ -251,24 +265,36 @@ def candidate_features(
         x, y = project_image_points(np.float32([[point.x, point.y]]), estimate)[0]
         return float(x), float(y)
 
+    def frames(seconds: float) -> int:
+        return round(seconds * fps)
+
+    reach, hidden, nearest = (
+        frames(REACH_SECONDS),
+        frames(HIDDEN_SECONDS),
+        frames(NEAREST_SECONDS),
+    )
+    span = frames(VELOCITY_SECONDS)
+    to_heights_per_second = fps / image_height
     candidates = []
     for frame in event_candidates(points, players_by_frame):
         values = dict.fromkeys(FEATURES, np.nan)
         # After a hidden gap the nearest positions can be several frames away.
-        before = [clean[f] for f in range(frame - 10, frame + 1) if f in clean][-4:]
-        after = [clean[f] for f in range(frame, frame + 11) if f in clean][:4]
-        incoming, outgoing = _velocity(before), _velocity(after)
+        before = [clean[f] for f in range(frame - reach, frame + 1) if f in clean]
+        after = [clean[f] for f in range(frame, frame + reach + 1) if f in clean]
+        incoming = _velocity(before[-(span + 1) :], to_heights_per_second)
+        outgoing = _velocity(after[: span + 1], to_heights_per_second)
         if incoming:
             values["speed_in"], values["dy_in"] = hypot(*incoming), incoming[1]
         if outgoing:
             values["speed_out"], values["dy_out"] = hypot(*outgoing), outgoing[1]
         if incoming and outgoing:
             values["turn_degrees"] = turn_angle(incoming, outgoing)
-        values["hidden_frames"] = sum(
-            f not in clean for f in range(frame - 3, frame + 4)
-        )
+        window = range(frame - hidden, frame + hidden + 1)
+        values["hidden_share"] = sum(f not in clean for f in window) / len(window)
         track_id = None
-        nearby = [clean[f] for f in range(frame - 4, frame + 5) if f in clean]
+        nearby = [
+            clean[f] for f in range(frame - nearest, frame + nearest + 1) if f in clean
+        ]
         if nearby:
             ball = min(nearby, key=lambda point: abs(point.frame - frame))
             if players_by_frame.get(ball.frame):
@@ -278,10 +304,19 @@ def candidate_features(
             inside = -0.05 <= court_x <= 1.05 and -0.05 <= court_y <= 1.05
             values["on_court"] = float(inside)
             early = [
-                court(clean[f])[1] for f in range(frame - 15, frame - 2) if f in clean
+                court(clean[f])[1]
+                for f in range(
+                    frame - frames(EARLY_SECONDS[0]),
+                    frame - frames(EARLY_SECONDS[1]) + 1,
+                )
+                if f in clean
             ]
             late = [
-                court(clean[f])[1] for f in range(frame + 3, frame + 21) if f in clean
+                court(clean[f])[1]
+                for f in range(
+                    frame + frames(LATE_SECONDS[0]), frame + frames(LATE_SECONDS[1]) + 1
+                )
+                if f in clean
             ]
             if early and late:
                 early_y, late_y = float(np.median(early)), float(np.median(late))
@@ -292,11 +327,12 @@ def candidate_features(
     return candidates
 
 
-def _velocity(points: list[BallPoint]) -> tuple[float, float] | None:
+def _velocity(points: list[BallPoint], scale: float) -> tuple[float, float] | None:
+    """Pixels per frame between the first and last point, times scale."""
     if len(points) < 2:
         return None
     first, last = points[0], points[-1]
-    frames = last.frame - first.frame
+    frames = (last.frame - first.frame) / scale
     return ((last.x - first.x) / frames, (last.y - first.y) / frames)
 
 
