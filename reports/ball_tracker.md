@@ -516,3 +516,41 @@ python scripts/train_event_classifier.py --labels $P --size wasb --split rallies
 python scripts/train_event_classifier.py --labels $P --size wasb \
     --test-labels evaluation/labels/IMG_1086.json
 ```
+
+## Our court only: the rest of the picture blacked out (2026-12-05)
+
+From the back glass the next courts are in the picture. `detectors/court_crop.py`
+keeps our court's floor with 2 m around it, raised 8 m over the far glass for
+balls in the air, and down to the bottom of the picture at the near end (where
+the phone stands the court projects to infinity); the rest is black. WASB then
+runs on that (`compare_ball_trackers.py --court-crop`, cached as `wasb-crop`).
+
+| IMG_1089 | WASB | WASB, our court only |
+| --- | --- | --- |
+| Ball found during rallies | 62 % | 44 % |
+| ... of it outside our court | 824 of 2565 positions (32 %) | 0 |
+| Median distance at the labelled bounces | 13.0 px | 7.7 px |
+| Events with a candidate within ±2 frames | 0.65 | 0.63 |
+| Event model, rallies held out: impacts P / R | 0.55 / 0.26 | 0.56 / 0.26 |
+| Hits reported between points (boosted trees / logistic regression) | 21 / 126 | **11 / 57** |
+
+- **A third of the ball WASB found was not our ball.** Blacked out, the "ball
+  found" share drops to the real one; the crop loses only 122 of our ball's
+  positions (5 %) and finds 55 new ones.
+- **Half the false hits between points go,** with the same recall. Candidates
+  barely move: wrong balls cost few candidates, they added false ones.
+
+Why the events still have no candidate (`scripts/why_no_candidate.py`, IMG_1089
+and IMG_1086, 154 events):
+
+| Reason | WASB | Our court only |
+| --- | --- | --- |
+| With a candidate | 102 | 100 |
+| No ball within ±2 frames | 23 | 36 |
+| A ball, but elsewhere (another court, or over 100 px from a clicked event) | 7 | 0 |
+| The ball in pieces shorter than 3 positions, which the finder drops | 12 | 6 |
+| A longer piece that neither ended nor turned 30° | 10 | 12 |
+
+With the wrong balls gone, **the tracker missing the ball at the event is the
+main loss (36 of 54)**: the case for fine-tuning it on phone clips (#79). The
+finder's own rules lose 18.
