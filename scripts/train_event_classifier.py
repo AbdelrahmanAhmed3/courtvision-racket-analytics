@@ -2,7 +2,7 @@
 
 Example (after scripts/predict_shot_events.py has cached the players and ball):
     python scripts/train_event_classifier.py \
-        --labels evaluation/labels/<video>.json
+        --labels evaluation/labels/<video>.json [<another video>.json ...]
 
 Candidates come from analytics.ball_track.event_candidates. Each gets a few
 numbers computed from the ball track, the player boxes and the hand-marked
@@ -11,10 +11,11 @@ court, and the label of the nearest labelled impact or bounce within 2 frames
 the models learn that the server's bounce before serving is not a hit. Wall
 rebounds are labelled but not learned (#74). Impacts a few frames apart are
 merged into one, as the pipeline does.
-The rallies are split in two halves (or one rally at a time, with
+With several videos, their rallies train together (#94). The rallies are split
+in two halves, every other rally of each video (or one rally at a time, with
 --split rallies); a model trained on the others predicts each part, so every
-rally is scored by a model that never saw it. Needs the train extra
-(scikit-learn).
+rally is scored by a model that never saw it. Scores are printed per video.
+Needs the train extra (scikit-learn).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -71,19 +73,23 @@ PREDICTIONS_DIR = REPO_ROOT / "outputs" / "predictions"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--labels", required=True, help="Labels JSON.")
+    parser.add_argument(
+        "--labels", nargs="+", required=True, help="Labels JSON, one per video."
+    )
     parser.add_argument("--size", default="nano", help="RF-DETR size of the cache.")
     parser.add_argument(
         "--split",
         choices=("halves", "rallies"),
         default="halves",
         help="Score each half of the rallies with a model trained on the other "
-        "half, or each rally with a model trained on the other nine.",
+        "half, or each rally with a model trained on all the others.",
     )
     parser.add_argument(
         "--test-labels",
-        help="Another labelled video, cached the same way: train on every rally of "
-        "--labels and score on its rallies.",
+        nargs="+",
+        default=[],
+        help="Other labelled videos, cached the same way: train on every rally of "
+        "--labels and score on theirs.",
     )
     parser.add_argument(
         "--save-model",
@@ -94,8 +100,19 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_rallies(path: str, size: str) -> tuple:
+@dataclass
+class Video:
     """A labelled video, its cached players and ball, and its rallies' candidates."""
+
+    path: str
+    labels: object  # VideoLabels
+    tracks: dict
+    segments: list
+    players: dict  # segment start -> tracked boxes
+    rows: dict  # segment start -> candidate rows (candidate_rows)
+
+
+def load_video(path: str, size: str) -> Video:
     labels = load_labels(path)
     cache = PREDICTIONS_DIR / f"{Path(path).stem}--tracks-{size}.json"
     tracks = json.loads(cache.read_text())
@@ -107,7 +124,7 @@ def load_rallies(path: str, size: str) -> tuple:
         rows[segment.start] = candidate_rows(
             segment, cached, players[segment.start], labels
         )
-    return labels, tracks, segments, players, rows
+    return Video(path, labels, tracks, segments, players, rows)
 
 
 def tracked_players(segment, cached: dict, fps: float) -> dict:
@@ -194,45 +211,58 @@ def build_models() -> dict:
     }
 
 
+def split_rallies(videos: list[Video], split: str) -> list[list[tuple]]:
+    """Folds of (video index, segment start); each is scored by the rest."""
+    keys = [[(v, s.start) for s in video.segments] for v, video in enumerate(videos)]
+    if split == "halves":
+        return [[k for each in keys for k in each[i::2]] for i in (0, 1)]
+    return [[k] for each in keys for k in each]
+
+
+def stacked(videos: list[Video], keys) -> tuple[np.ndarray, list[str]]:
+    """Features and labels of the candidates of the given rallies."""
+    rows = [row for v, start in keys for row in videos[v].rows[start]]
+    return np.array([row[1] for row in rows]), [row[2] for row in rows]
+
+
+def all_keys(videos: list[Video]) -> list[tuple]:
+    return [(v, s.start) for v, video in enumerate(videos) for s in video.segments]
+
+
 def main() -> None:
     from sklearn.inspection import permutation_importance
     from sklearn.metrics import confusion_matrix
 
     args = parse_args()
-    labels, tracks, segments, players, rows = load_rallies(args.labels, args.size)
-    if args.split == "halves":
-        folds = [[s.start for s in segments[0::2]], [s.start for s in segments[1::2]]]
-    else:
-        folds = [[s.start] for s in segments]
-
-    predicted = defaultdict(list)  # close impacts merged, as the pipeline does
-    unmerged = []  # the shipped model's events before merging close impacts
-    hitters = defaultdict(list)  # segment -> (frame, track ID) of predicted impacts
-    found_events = defaultdict(list)  # segment -> events of the shipped model
-    outside = defaultdict(int)  # method -> impacts before the serve or after the point
-    by_start = {segment.start: segment for segment in segments}
+    videos = [load_video(path, args.size) for path in args.labels]
+    keys = all_keys(videos)
+    # Per video: method -> events, merged as the pipeline does unless named so.
+    predicted = [defaultdict(list) for _ in videos]
+    hitters = [defaultdict(list) for _ in videos]  # segment -> (frame, track ID)
+    found_events = [defaultdict(list) for _ in videos]  # of the shipped model
+    outside = [defaultdict(int) for _ in videos]  # impacts outside the rallies
     truth, boosted, importances = [], [], defaultdict(list)
-    for test in folds:
-        train = [s.start for s in segments if s.start not in test]
-        x_train = np.array([row[1] for s in train for row in rows[s]])
-        y_train = [row[2] for s in train for row in rows[s]]
-        x_test = np.array([row[1] for s in test for row in rows[s]])
-        y_test = [row[2] for s in test for row in rows[s]]
+    for test in split_rallies(videos, args.split):
+        x_train, y_train = stacked(videos, [k for k in keys if k not in test])
+        x_test, y_test = stacked(videos, test)
         for name, model in build_models().items():
             model.fit(x_train, y_train)
-            for segment in test:
-                found = found_events_of(model, rows[segment])
+            for v, start in test:
+                video = videos[v]
+                segment = next(s for s in video.segments if s.start == start)
+                found = found_events_of(model, video.rows[start])
                 if name == SHIPPED:
-                    unmerged += [PredictedEvent(e.kind, e.frame) for e in found]
-                    outside[f"{SHIPPED}, hits not merged"] += outside_hits(
-                        [by_start[segment]], {segment: found}
-                    )
-                found = merge_close_impacts(found, labels.fps)
-                predicted[name] += [PredictedEvent(e.kind, e.frame) for e in found]
-                outside[name] += outside_hits([by_start[segment]], {segment: found})
+                    unmerged = f"{SHIPPED}, hits not merged"
+                    predicted[v][unmerged] += [
+                        PredictedEvent(e.kind, e.frame) for e in found
+                    ]
+                    outside[v][unmerged] += outside_hits([segment], {start: found})
+                found = merge_close_impacts(found, video.labels.fps)
+                predicted[v][name] += [PredictedEvent(e.kind, e.frame) for e in found]
+                outside[v][name] += outside_hits([segment], {start: found})
                 if name == SHIPPED:
-                    found_events[segment] = found
-                    hitters[segment] = [
+                    found_events[v][start] = found
+                    hitters[v][start] = [
                         (e.frame, e.track_id) for e in found if e.kind == "impact"
                     ]
             if name == "boosted trees":
@@ -251,29 +281,10 @@ def main() -> None:
                 ):
                     importances[feature].append(value)
 
-    methods = {}
-    shots = PREDICTIONS_DIR / f"{Path(args.labels).stem}--shots.json"
-    if shots.exists():
-        methods["today's shot code"] = load_predictions(shots)
-    methods["rule: tracklet ends near a player"] = _rule_predictions(segments, tracks)
-    methods[f"{SHIPPED}, hits not merged"] = unmerged
-    methods.update(predicted)
-
-    print(
-        f"{labels.video}: ±2 frames; every rally scored by a model that never saw "
-        f"it (split: {args.split})"
-    )
-    print(
-        "Hits outside: impacts reported before the serve or after the point, "
-        "where every one is false."
-    )
-    print(f"{'method':40}{'impact P/R':>13}{'bounce P/R':>13}{'hits outside':>14}")
-    for name, events in methods.items():
-        scores = score_events(labels, events, 2)
-        print(
-            f"{name:40}{_cell(scores['impact']):>13}{_cell(scores['bounce']):>13}"
-            f"{outside.get(name, '-'):>14}"
-        )
+    trained_on = ", ".join(video.labels.video for video in videos)
+    for v, video in enumerate(videos):
+        print_video_scores(video, args.split, trained_on, predicted[v], outside[v])
+        print_hitters_and_rallies(video, hitters[v], found_events[v])
 
     print("\nBoosted trees on the candidates (rows: label, columns: answer)")
     print(f"{'':14}" + "".join(f"{name:>14}" for name in CLASSES))
@@ -285,21 +296,53 @@ def main() -> None:
     ranked = sorted(importances.items(), key=lambda item: -np.mean(item[1]))
     for feature, values in ranked[:6]:
         print(f"  {feature:16}{np.mean(values):+.3f}")
-    right, scored = score_hitters(labels, hitters, players)
+    for path in args.test_labels:
+        score_other_video(path, args.size, videos)
+    if args.save_model:
+        save_model(args.save_model, videos)
+
+
+def print_video_scores(
+    video: Video, split: str, trained_on: str, predicted: dict, outside: dict
+) -> None:
+    methods = {}
+    shots = PREDICTIONS_DIR / f"{Path(video.path).stem}--shots.json"
+    if shots.exists():
+        methods["today's shot code"] = load_predictions(shots)
+    methods["rule: tracklet ends near a player"] = _rule_predictions(
+        video.segments, video.tracks
+    )
+    methods.update(predicted)
     print(
-        f"\nHitter of the impacts found ({SHIPPED}, four-ID tracker, "
-        f"nearest player): {right}/{scored} = {right / scored:.2f}"
+        f"\n{video.labels.video}: ±2 frames; every rally scored by a model that "
+        f"never saw it (split: {split}; trained on rallies of {trained_on})"
     )
     print(
-        f"\nRallies from the events of {SHIPPED} (seconds; error is predicted "
-        "minus labelled)"
+        "Hits outside: impacts reported before the serve or after the point, "
+        "where every one is false."
     )
+    print(f"{'method':40}{'impact P/R':>13}{'bounce P/R':>13}{'hits outside':>14}")
+    for name, events in methods.items():
+        scores = score_events(video.labels, events, 2)
+        print(
+            f"{name:40}{_cell(scores['impact']):>13}{_cell(scores['bounce']):>13}"
+            f"{outside.get(name, '-'):>14}"
+        )
+
+
+def print_hitters_and_rallies(video: Video, hitters: dict, found_events: dict):
+    right, scored = score_hitters(video.labels, hitters, video.players)
+    print(
+        f"Hitter of the impacts found ({SHIPPED}, four-ID tracker, "
+        f"nearest player): {right}/{scored} = {right / max(scored, 1):.2f}"
+    )
+    print(f"Rallies from the events of {SHIPPED} (seconds; predicted minus labelled)")
     for gap in (3.0, DEFAULT_MAX_GAP_SECONDS, 8.0):
         rallies = {
-            s: segment_rallies(found_events[s], labels.fps, max_gap_seconds=gap)
+            s: segment_rallies(found_events[s], video.labels.fps, max_gap_seconds=gap)
             for s in found_events
         }
-        score = score_rallies(labels, rallies)
+        score = score_rallies(video.labels, rallies)
         start, end = np.abs(score.start_errors), np.abs(score.end_errors)
         print(
             f"  silence {gap:.0f} s: found {score.found}/{score.labelled}, "
@@ -307,43 +350,44 @@ def main() -> None:
             f"(mean signed {np.mean(score.start_errors):+.2f}), end error median "
             f"{np.median(end):.2f} (mean signed {np.mean(score.end_errors):+.2f})"
         )
-    if args.test_labels:
-        score_other_video(args.test_labels, args.size, rows)
-    if args.save_model:
-        save_model(args.save_model, rows, labels)
 
 
-def score_other_video(path: str, size: str, rows: dict) -> None:
+def score_other_video(path: str, size: str, videos: list[Video]) -> None:
     """Train each model on every rally above, then score it on another video."""
-    other, _, segments, players, other_rows = load_rallies(path, size)
-    x = np.array([row[1] for segment_rows in rows.values() for row in segment_rows])
-    y = [row[2] for segment_rows in rows.values() for row in segment_rows]
-    print(f"\n{other.video}: every model trained on all the rallies above, ±2 frames")
+    other = load_video(path, size)
+    x, y = stacked(videos, all_keys(videos))
+    print(
+        f"\n{other.labels.video}: every model trained on all the rallies above, "
+        "±2 frames"
+    )
     print(
         f"{'method':40}{'impact P/R':>13}{'bounce P/R':>13}{'hitter':>9}"
         f"{'hits outside':>14}"
     )
     for name, model in build_models().items():
         model.fit(x, y)
-        found = {s.start: found_events_of(model, other_rows[s.start]) for s in segments}
+        found = {
+            s.start: found_events_of(model, other.rows[s.start]) for s in other.segments
+        }
         versions = {f"{name}, hits not merged": found} if name == SHIPPED else {}
         versions[name] = {
-            segment: merge_close_impacts(events, other.fps)
+            segment: merge_close_impacts(events, other.labels.fps)
             for segment, events in found.items()
         }
         for label, by_segment in versions.items():
             events = [e for each in by_segment.values() for e in each]
             scores = score_events(
-                other, [PredictedEvent(e.kind, e.frame) for e in events], 2
+                other.labels, [PredictedEvent(e.kind, e.frame) for e in events], 2
             )
             hitters = {
                 segment: [(e.frame, e.track_id) for e in each if e.kind == "impact"]
                 for segment, each in by_segment.items()
             }
-            right, scored = score_hitters(other, hitters, players)
+            right, scored = score_hitters(other.labels, hitters, other.players)
             print(
                 f"{label:40}{_cell(scores['impact']):>13}{_cell(scores['bounce']):>13}"
-                f"{f'{right}/{scored}':>9}{outside_hits(segments, by_segment):>14}"
+                f"{f'{right}/{scored}':>9}"
+                f"{outside_hits(other.segments, by_segment):>14}"
             )
 
 
@@ -351,11 +395,10 @@ def _cell(score) -> str:
     return f"{score.precision:.2f}/{score.recall:.2f}" if score.predicted else "-"
 
 
-def save_model(path: str, rows: dict, labels) -> None:
+def save_model(path: str, videos: list[Video]) -> None:
     """The shipped model trained on every candidate, exported for numpy."""
     model = build_models()[SHIPPED]
-    x = np.array([row[1] for segment_rows in rows.values() for row in segment_rows])
-    y = [row[2] for segment_rows in rows.values() for row in segment_rows]
+    x, y = stacked(videos, all_keys(videos))
     model.fit(x, y)
     exported = EventModel.from_scikit_learn(model)
     if exported.predict(x) != list(model.predict(x)) or not np.allclose(
@@ -364,11 +407,15 @@ def save_model(path: str, rows: dict, labels) -> None:
         raise RuntimeError("The exported trees disagree with scikit-learn")
     exported.save(
         path,
-        about=f"Boosted trees on {len(y)} candidates from the {len(rows)} "
-        f"labelled segments of {labels.video}, before the serve and after the point "
+        about=f"Boosted trees on {len(y)} candidates from the labelled segments "
+        f"of {_rallies_of(videos)}, before the serve and after the point "
         "included (scripts/train_event_classifier.py).",
     )
-    print(f"\nSaved {SHIPPED} trained on all {len(rows)} rallies to {path}")
+    print(f"\nSaved {SHIPPED} trained on {_rallies_of(videos)} to {path}")
+
+
+def _rallies_of(videos: list[Video]) -> str:
+    return ", ".join(f"{len(v.segments)} of {v.labels.video}" for v in videos)
 
 
 def _rule_predictions(segments, tracks: dict) -> list[PredictedEvent]:
