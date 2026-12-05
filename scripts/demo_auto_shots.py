@@ -199,7 +199,7 @@ def main() -> None:
     players = tracked_players(args, fps)
     impacts = [
         (e.frame, e.track_id)
-        for e in detect_ball_events(ball, players, estimate, fps)
+        for e in detect_ball_events(ball, players, estimate, fps, height)
         if e.kind == "impact"
     ]
 
