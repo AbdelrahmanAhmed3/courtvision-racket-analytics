@@ -27,9 +27,6 @@ from collections import Counter, defaultdict
 from math import dist
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
@@ -88,7 +85,7 @@ def reasons(path: str, size: str) -> tuple[Counter, Counter, dict]:
         )
         region = court_crop(
             court_estimate(segment.court_points), (labels.width, labels.height)
-        ).polygon.astype(np.float32)
+        )
         for event in segment.events:
             if event.kind not in KINDS:
                 continue
@@ -101,9 +98,7 @@ def reasons(path: str, size: str) -> tuple[Counter, Counter, dict]:
                 for f in range(event.frame - REACH, event.frame + REACH + 1)
                 if f in seen
             ]
-            on_court = [
-                p for p in near if cv2.pointPolygonTest(region, (p.x, p.y), False) >= 0
-            ]
+            on_court = [p for p in near if region.contains(p.x, p.y)]
             if event.x is not None:
                 on_court = [
                     p
