@@ -595,6 +595,9 @@ lowest.
   and it is right as often.
 - **The event model gains on everything but recall's ceiling:** cleaner paths
   give it better speeds and turns.
+  Measured with the inputs in pixels per frame; in picture heights per
+  second (#94) it is 0.67 / 0.30 impacts with 18 hits between points, the
+  same within noise.
 
 Why the events still have no candidate (`scripts/why_no_candidate.py`, IMG_1089
 and IMG_1086, 154 events):
