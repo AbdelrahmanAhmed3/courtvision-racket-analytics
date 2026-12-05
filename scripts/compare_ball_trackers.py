@@ -38,6 +38,7 @@ if str(SRC_ROOT) not in sys.path:
 
 from courtvision.analytics.ball_events import candidate_features  # noqa: E402
 from courtvision.detectors.base import Detection  # noqa: E402
+from courtvision.detectors.court_crop import court_crop  # noqa: E402
 from courtvision.detectors.tracknet_adapter import BallPoint, get_device  # noqa: E402
 from courtvision.detectors.wasb_adapter import (  # noqa: E402
     DEFAULT_WASB_WEIGHTS,
@@ -62,6 +63,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--video", required=True, help="The labelled video.")
     parser.add_argument("--wasb-weights", default=str(DEFAULT_WASB_WEIGHTS))
     parser.add_argument("--device", default="auto")
+    parser.add_argument(
+        "--court-crop",
+        action="store_true",
+        help="Also run WASB with everything but our court blacked out "
+        "(detectors.court_crop), cached as --tracks-wasb-crop.json.",
+    )
     return parser.parse_args()
 
 
@@ -70,22 +77,29 @@ def main() -> None:
     labels = load_labels(args.labels)
     stem = Path(args.labels).stem
     tracknet = json.loads((PREDICTIONS_DIR / f"{stem}--tracks-nano.json").read_text())
-    wasb_cache = PREDICTIONS_DIR / f"{stem}--tracks-wasb.json"
-    if wasb_cache.exists():
-        wasb = json.loads(wasb_cache.read_text())
-    else:
-        wasb = run_wasb(args, labels, tracknet)
-        wasb_cache.write_text(json.dumps(wasb) + "\n")
-
-    results = {
-        "TrackNet": measure(labels, tracknet),
-        "WASB (tennis)": measure(labels, wasb),
-    }
+    results = {"TrackNet": measure(labels, tracknet)}
+    runs = {"WASB (tennis)": ("wasb", False)}
+    if args.court_crop:
+        runs["WASB, court only"] = ("wasb-crop", True)
+    for name, (size, crop) in runs.items():
+        cache = PREDICTIONS_DIR / f"{stem}--tracks-{size}.json"
+        if cache.exists():
+            wasb = json.loads(cache.read_text())
+        else:
+            wasb = run_wasb(args, labels, tracknet, crop)
+            cache.write_text(json.dumps(wasb) + "\n")
+        results[name] = measure(labels, wasb)
     print_table(labels, results)
 
 
-def run_wasb(args: argparse.Namespace, labels, tracknet: dict) -> dict:
-    """WASB's ball on every frame of each labelled rally, with TrackNet's players."""
+def run_wasb(
+    args: argparse.Namespace, labels, tracknet: dict, crop: bool = False
+) -> dict:
+    """WASB's ball on every frame of each labelled rally, with TrackNet's players.
+
+    With crop, WASB sees only our court (detectors.court_crop), from the rally's
+    own court points; the ball is put back in full-picture pixels.
+    """
     device = get_device(args.device)
     model = load_wasb_model(ensure_wasb_weights(args.wasb_weights), device)
     capture = cv2.VideoCapture(args.video)
@@ -97,9 +111,20 @@ def run_wasb(args: argparse.Namespace, labels, tracknet: dict) -> dict:
             total=segment.end - segment.start,
             desc=f"Rally {number}/{len(labelled)}",
         )
+        region = None
+        if crop:
+            estimate = court_estimate(segment.court_points)
+            region = court_crop(estimate, (labels.width, labels.height))
+            frames = (region.apply(frame) for frame in frames)
         points = infer_ball_track_frames(frames, segment.start, model, device)
+        ball = []
+        for p in points:
+            x, y = p.x, p.y
+            if region is not None and x is not None:
+                x, y = region.to_image(x, y)
+            ball.append([p.frame, x, y])
         segments[str(segment.start)] = {
-            "ball": [[p.frame, p.x, p.y] for p in points],
+            "ball": ball,
             "players": tracknet["segments"][str(segment.start)]["players"],
         }
     capture.release()
