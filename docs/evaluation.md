@@ -206,6 +206,46 @@ whole clip: a player serving from the other side the next point keeps theirs. A
 per-player stat then means one person. Box the players at each rally start, so the
 scripts can tell who is who.
 
+## Labelling the ball on every frame
+
+Training and scoring the ball tracker (#77, #79) needs the ball on every frame
+of the rallies, not only at bounces. `scripts/label_ball.py` is a tool of its
+own: it reads the clip's labels (rallies and court) but never changes them, and
+saves to `evaluation/labels/<clip>--ball.json`.
+
+First mark the rallies and the court with `label_clip.py`, and cache the
+tracker's ball on our court only, which the tool suggests:
+
+```bash
+python scripts/compare_ball_trackers.py --labels evaluation/labels/<clip>.json \
+    --video <clip> --court-crop
+python scripts/label_ball.py --input <clip>
+```
+
+On each frame of each rally, the tracker's ball is a yellow ring, and the side
+panel shows the patch around it three times bigger.
+
+| Key | |
+| --- | --- |
+| `space` | the suggestion is right: keep it and go to the next frame |
+| click | the ball is here; click the zoom for the exact spot |
+| `h` | hidden: in the picture, but behind a player, the racket or a post |
+| `o` | out of the picture: above its top edge, or beyond a side |
+| `a` / `d`, `s` / `f` | one / ten frames back and forward |
+| `n` | the next frame without a label |
+| `,` / `.` | previous / next rally |
+| `x` | delete this frame's label |
+
+Click the centre of the ball. When it is blurred into a streak, click the
+streak's middle. A ball in the picture that can't be told from a light or a
+line is hidden, not guessed. Earlier labels show as small green dots, so a
+wrong click stands out from the ball's path.
+
+The tool opens where labelling stopped. Every action saves. IMG_1089's 17
+rallies (4121 frames, 2:17 of play) took 30 to 40 minutes, about half a second
+a frame: **a 30 s rally takes 7 to 9 minutes.**
+`check_labels.py` checks the ball files too and says how much is labelled.
+
 ## Scoring predictions
 
 ```bash
@@ -319,3 +359,10 @@ load and are saved as version 6.
 
 Coordinates are pixels in the original video. Only reviewed box frames count as
 labels; other frames in `boxes` hold unreviewed model proposals.
+
+### Ball labels
+
+`<clip>--ball.json` (`courtvision.evaluation.ball_labels`, schema 1) holds one
+list per labelled rally, keyed by the segment's start frame, with one entry
+per labelled frame: `[frame, x, y]` for a seen ball (image pixels), or
+`[frame, "hidden"]` / `[frame, "out"]`.
