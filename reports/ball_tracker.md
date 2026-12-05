@@ -517,40 +517,56 @@ python scripts/train_event_classifier.py --labels $P --size wasb \
     --test-labels evaluation/labels/IMG_1086.json
 ```
 
-## Our court only: the rest of the picture blacked out (2026-12-05)
+## Our court only: the rest of the picture blacked out (2026-12-05, -06)
 
 From the back glass the next courts are in the picture. `detectors/court_crop.py`
-keeps our court's floor with 2 m around it, raised 8 m over the far glass for
-balls in the air, and down to the bottom of the picture at the near end (where
-the phone stands the court projects to infinity); the rest is black. WASB then
+keeps our court's floor with 2 m around it, raised 8 m over the far glass, down
+to the bottom of the picture at the near end (where the phone stands the court
+projects to infinity), and the whole band across the top of the picture above
+that, where lobs fly. The rest, the next courts beside ours, is black. WASB then
 runs on that (`compare_ball_trackers.py --court-crop`, cached as `wasb-crop`).
 
-| IMG_1089 | WASB | WASB, our court only |
-| --- | --- | --- |
-| Ball found during rallies | 62 % | 44 % |
-| ... of it outside our court | 824 of 2565 positions (32 %) | 0 |
-| Median distance at the labelled bounces | 13.0 px | 7.7 px |
-| Events with a candidate within ±2 frames | 0.65 | 0.63 |
-| Event model, rallies held out: impacts P / R | 0.55 / 0.26 | 0.56 / 0.26 |
-| Hits reported between points (boosted trees / logistic regression) | 21 / 126 | **11 / 57** |
+The first version had no top band. Scored against the ball labelled on every
+frame of IMG_1089 (#77, 2729 frames with the ball seen, 1354 with it hidden or
+out of the picture), it cut 17 % of our own ball: lobs climb higher in the
+picture than the raised far corners, most near the net, where the court is
+bigger in the picture. Frame by frame (right: within 10 px of the label):
 
-- **A third of the ball WASB found was not our ball.** Blacked out, the "ball
-  found" share drops to the real one; the crop loses only 122 of our ball's
-  positions (5 %) and finds 55 new ones.
-- **Half the false hits between points go,** with the same recall. Candidates
-  barely move: wrong balls cost few candidates, they added false ones.
+| IMG_1089 | Right | Wrong place | Missed | A ball where none is seen |
+| --- | --- | --- | --- | --- |
+| WASB | 66 % | 13 % | 20 % | 28 % |
+| Our court only, without the top band | 56 % | 4 % | 40 % | 11 % |
+| **Our court only** | **68 %** | **5 %** | 26 % | **12 %** |
+
+The labels were made by accepting the version without the top band's
+suggestions where they were right, which favours that version; it still scores
+lowest.
+
+| IMG_1089, event model (rallies held out) | WASB | Our court only |
+| --- | --- | --- |
+| Impacts P / R | 0.55 / 0.26 | **0.66 / 0.31** |
+| Bounces P / R | 0.50 / 0.12 | 0.86 / 0.19 |
+| Hits reported between points (boosted trees / logistic regression) | 21 / 126 | **16 / 77** |
+| Events with a candidate within ±2 frames | 0.65 | 0.62 |
+
+- **WASB puts a ball where there is none on 28 % of the frames where ours can't
+  be seen, and in the wrong place on 13 % of those where it can**: mostly the
+  next courts' balls and lights. Our court only, both drop to about a third,
+  and it is right as often.
+- **The event model gains on everything but recall's ceiling:** cleaner paths
+  give it better speeds and turns.
 
 Why the events still have no candidate (`scripts/why_no_candidate.py`, IMG_1089
 and IMG_1086, 154 events):
 
 | Reason | WASB | Our court only |
 | --- | --- | --- |
-| With a candidate | 102 | 100 |
-| No ball within ±2 frames | 23 | 36 |
-| A ball, but elsewhere (another court, or over 100 px from a clicked event) | 7 | 0 |
-| The ball in pieces shorter than 3 positions, which the finder drops | 12 | 6 |
+| With a candidate | 102 | 99 |
+| No ball within ±2 frames | 23 | 37 |
+| A ball, but elsewhere (another court, or over 100 px from a clicked event) | 7 | 1 |
+| The ball in pieces shorter than 3 positions, which the finder drops | 12 | 5 |
 | A longer piece that neither ended nor turned 30° | 10 | 12 |
 
 With the wrong balls gone, **the tracker missing the ball at the event is the
-main loss (36 of 54)**: the case for fine-tuning it on phone clips (#79). The
-finder's own rules lose 18.
+main loss (37 of 55)**: the case for fine-tuning it on phone clips (#79), now
+that IMG_1089 has the ball on every frame. The finder's own rules lose 17.

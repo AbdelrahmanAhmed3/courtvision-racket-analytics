@@ -2,7 +2,9 @@
 
 From a phone on the back glass the next courts are in the picture, and their
 balls are found too. The court's floor (from the clicked court points), with a
-margin around it and raised for balls in the air, is kept; the rest is black,
+margin around it and raised for balls in the air, is kept, and so is the whole
+band across the top of the picture above it, where lobs fly; the rest (the
+next courts, beside ours) is black,
 and the picture is cropped to the kept part at the tracker's 16:9, so the ball
 is also bigger in the tracker's small input.
 
@@ -26,13 +28,19 @@ COURT_WIDTH_M, COURT_LENGTH_M = 10.0, 20.0
 
 @dataclass(frozen=True)
 class CourtCrop:
-    polygon: np.ndarray  # image pixels, the part of the picture kept
+    polygon: np.ndarray  # image pixels: the court, raised, down to the bottom
+    top: float  # and everything above this row is kept too
     box: tuple[int, int, int, int]  # x0, y0, x1, y1 of the crop, in the image
 
+    def contains(self, x: float, y: float) -> bool:
+        inside = cv2.pointPolygonTest(self.polygon.astype(np.float32), (x, y), False)
+        return y <= self.top or inside >= 0
+
     def apply(self, frame: np.ndarray) -> np.ndarray:
-        """The frame with everything outside the polygon black, cropped."""
+        """The frame with everything outside the kept part black, cropped."""
         mask = np.zeros(frame.shape[:2], np.uint8)
         cv2.fillPoly(mask, [self.polygon.astype(np.int32)], 255)
+        mask[: int(self.top) + 1] = 255
         x0, y0, x1, y1 = self.box
         kept = cv2.bitwise_and(frame, frame, mask=mask)
         return kept[y0:y1, x0:x1]
@@ -73,7 +81,12 @@ def court_crop(
     points[:, 0] = points[:, 0].clip(0, width - 1)
     points[:, 1] = points[:, 1].clip(0, height - 1)
     polygon = cv2.convexHull(points).reshape(-1, 2)
-    return CourtCrop(polygon, _box(polygon, width, height, aspect))
+    # Lobs climb higher in the picture than the raised far corners, most near
+    # the net and the near half, where the court is bigger in the picture: on
+    # IMG_1089, 17 % of the hand-labelled ball was above the raised court.
+    top = float(polygon[:, 1].min())
+    kept = np.vstack([polygon, [[0, 0], [width - 1, 0]]])
+    return CourtCrop(polygon, top, _box(kept, width, height, aspect))
 
 
 def _box(polygon, width: int, height: int, aspect: float):
