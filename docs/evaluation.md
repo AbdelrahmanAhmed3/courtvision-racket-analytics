@@ -241,9 +241,9 @@ streak's middle. A ball in the picture that can't be told from a light or a
 line is hidden, not guessed. Earlier labels show as small green dots, so a
 wrong click stands out from the ball's path.
 
-The tool opens where labelling stopped. Every action saves. A 30 s rally at 30
-fps is 900 frames; at about half a second a frame where the suggestion is right,
-expect about 8 minutes, more where the tracker loses the ball.
+The tool opens where labelling stopped. Every action saves. IMG_1089's 17
+rallies (4121 frames, 2:17 of play) took 30 to 40 minutes, about half a second
+a frame: **a 30 s rally takes 7 to 9 minutes.**
 `check_labels.py` checks the ball files too and says how much is labelled.
 
 ## Scoring predictions
