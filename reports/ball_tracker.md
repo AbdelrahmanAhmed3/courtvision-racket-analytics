@@ -570,3 +570,31 @@ and IMG_1086, 154 events):
 With the wrong balls gone, **the tracker missing the ball at the event is the
 main loss (37 of 55)**: the case for fine-tuning it on phone clips (#79), now
 that IMG_1089 has the ball on every frame. The finder's own rules lose 17.
+
+## Fine-tuning WASB on padel (#79, 2026-12-06)
+
+A first check on one clip: IMG_1089's ball, labelled on every rally frame
+(#77), split by rally, never a rally in two parts: 10 rallies train, 2 pick
+the epoch, 5 test. The model sees our court only, as it runs; hidden and out
+frames are taught as "no ball". `scripts/finetune_wasb.py`, run on a free
+Colab T4 (`notebooks/finetune_wasb.ipynb`): 8 epochs, about 6.5 minutes each
+for all layers and 3 for the late ones (a batch of 8 at full resolution needs
+over 10 GB, more than the M4's shared memory could spare).
+
+| IMG_1089, 5 test rallies (709 frames with the ball seen, 348 without) | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- |
+| Tennis weights | 65 % | 7 % | 27 % | 10 % | 0.74 |
+| Padel, late layers only (last stage and output) | 76 % | 4 % | 20 % | 7 % | 0.83 |
+| **Padel, all layers** | **80 %** | **5 %** | **15 %** | **5 %** | **0.85** |
+
+Right (all layers), per test rally: 63 → 84 %, 64 → 73 %, 57 → 83 %, 84 → 89 %
+and 51 → 67 %; the ball made up falls on four of the five.
+
+- **Fine-tuning works, and all layers beat the late ones,** mostly on misses
+  (27 % → 15 % against 20 %): a missed ball is one the early layers never
+  respond to, which retraining the late layers can't change.
+- **One clip only.** Same day, court and phone spot as the training rallies;
+  another clip is the real test.
+- The tennis weights score 72 % right on the same rallies on the M4 and 65 % on
+  Colab, where the video is decoded by another build and the network runs on
+  another GPU. Each comparison above is on the same machine and frames.
