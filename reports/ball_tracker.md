@@ -662,3 +662,39 @@ accepted (`scripts/score_ball_weights.py`, on the M4):
 - **On IMG_1086 it finds the same balls but almost never makes one up.**
 - Trained on one clip; the next step is training on all three, holding rallies
   of each out.
+
+### Trained on five clips
+
+The ball labelled on every rally frame of five clips: IMG_1089, 1086, 1099,
+1084 and 1085. Every third rally of each clip is held out for testing, so the
+test is 5 rallies of IMG_1089 (the same ones as above), one of IMG_1086 and
+one of IMG_1099. IMG_1084 and 1085 have a single rally each and are only
+trained on. 16 rallies train, 2 pick the epoch, 7 test. All layers, 8
+epochs, on a free Kaggle T4 (`notebooks/finetune_wasb_kaggle.ipynb`), about
+15 minutes an epoch. Scored again on the M4, all three weights on the same
+7 test rallies (1413 frames: 997 with the ball seen, 416 without):
+
+| Weights | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- |
+| Tennis | 73 % | 5 % | 22 % | 11 % | 0.80 |
+| Padel, IMG_1089 only | 80 % | 3 % | 18 % | **5 %** | 0.86 |
+| **Padel, five clips** | **83 %** | 4 % | **13 %** | 7 % | **0.87** |
+
+Per clip, right / ball made up:
+
+| Clip (test rallies) | Tennis | IMG_1089 only | Five clips |
+| --- | --- | --- | --- |
+| IMG_1089 (5) | 72 % / 11 % | 81 % / 5 % | **84 %** / 7 % |
+| IMG_1086 (1) | 82 % / 21 % | 80 % / **0 %** | **84 %** / 5 % |
+| IMG_1099 (1) | 70 % / 4 % | 71 % / **2 %** | **75 %** / 8 % |
+
+- **More clips find more of the ball:** misses fall from 18 % to 13 %, on
+  every clip, most on IMG_1099, the other phone spot (27 % → 22 %).
+- **But they make up a little more:** 5 % → 7 % of the frames without a ball.
+  The weights trained on IMG_1089 alone were the most careful.
+- **F1 barely moves (0.86 → 0.87)**: the gain is real but small. IMG_1086 and
+  IMG_1099 have one test rally each, so their rows are a rough guide only.
+- The check F1 was flat at 0.88 over the last two epochs: more epochs would add
+  little; more clips, from other courts and phone spots, should add more.
+- The labels of IMG_1084 and 1085 were made from the IMG_1089 weights'
+  suggestions; both are training clips only, so no test score leans on them.
