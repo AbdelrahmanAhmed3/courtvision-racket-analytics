@@ -3,8 +3,9 @@
 The rallies of one or more clips with the ball labelled on every frame
 (label_ball.py) are split by rally, never a rally in two parts:
 
-- test: every third rally of each clip (the 3rd, 6th, ...), or a clip's last
-  rally if it has fewer than 3, scored once against the tennis weights;
+- test: every third rally of each clip (the 3rd, 6th, ...), or the last of a
+  clip with 2, scored once against the tennis weights; a clip with one rally
+  is only trained on;
 - check: the first and last rally of the first clip, picking the epoch to keep
   (the best F1 there);
 - train: the rest.
@@ -176,7 +177,7 @@ def split(clips: list[list[Rally]]) -> tuple[list, list, list]:
         r
         for rallies in clips
         for i, r in enumerate(rallies)
-        if i % 3 == 2 or (len(rallies) < 3 and i == len(rallies) - 1)
+        if i % 3 == 2 or (len(rallies) == 2 and i == 1)
     ]
     first = clips[0]
     check = [first[0], first[-1]]
