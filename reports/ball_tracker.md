@@ -516,3 +516,142 @@ python scripts/train_event_classifier.py --labels $P --size wasb --split rallies
 python scripts/train_event_classifier.py --labels $P --size wasb \
     --test-labels evaluation/labels/IMG_1086.json
 ```
+
+## Our court only: the rest of the picture blacked out (2026-12-05, -06)
+
+From the back glass the next courts are in the picture. `detectors/court_crop.py`
+keeps our court's floor with 2 m around it, raised 8 m over the far glass, down
+to the bottom of the picture at the near end (where the phone stands the court
+projects to infinity), and the whole band across the top of the picture above
+that, where lobs fly. The rest, the next courts beside ours, is black. WASB then
+runs on that (`compare_ball_trackers.py --court-crop`, cached as `wasb-crop`).
+
+The first version had no top band. Scored against the ball labelled on every
+frame of IMG_1089 (#77, 2729 frames with the ball seen, 1354 with it hidden or
+out of the picture), it cut 17 % of our own ball: lobs climb higher in the
+picture than the raised far corners, most near the net, where the court is
+bigger in the picture. Frame by frame (right: within 10 px of the label):
+
+| IMG_1089 | Right | Wrong place | Missed | A ball where none is seen |
+| --- | --- | --- | --- | --- |
+| WASB | 66 % | 13 % | 20 % | 28 % |
+| Our court only, without the top band | 56 % | 4 % | 40 % | 11 % |
+| **Our court only** | **68 %** | **5 %** | 26 % | **12 %** |
+
+The labels were made by accepting the version without the top band's
+suggestions where they were right, which favours that version; it still scores
+lowest.
+
+| IMG_1089, event model (rallies held out) | WASB | Our court only |
+| --- | --- | --- |
+| Impacts P / R | 0.55 / 0.26 | **0.66 / 0.31** |
+| Bounces P / R | 0.50 / 0.12 | 0.86 / 0.19 |
+| Hits reported between points (boosted trees / logistic regression) | 21 / 126 | **16 / 77** |
+| Events with a candidate within ±2 frames | 0.65 | 0.62 |
+
+- **WASB puts a ball where there is none on 28 % of the frames where ours can't
+  be seen, and in the wrong place on 13 % of those where it can**: mostly the
+  next courts' balls and lights. Our court only, both drop to about a third,
+  and it is right as often.
+- **The event model gains on everything but recall's ceiling:** cleaner paths
+  give it better speeds and turns.
+
+Why the events still have no candidate (`scripts/why_no_candidate.py`, IMG_1089
+and IMG_1086, 154 events):
+
+| Reason | WASB | Our court only |
+| --- | --- | --- |
+| With a candidate | 102 | 99 |
+| No ball within ±2 frames | 23 | 37 |
+| A ball, but elsewhere (another court, or over 100 px from a clicked event) | 7 | 1 |
+| The ball in pieces shorter than 3 positions, which the finder drops | 12 | 5 |
+| A longer piece that neither ended nor turned 30° | 10 | 12 |
+
+With the wrong balls gone, **the tracker missing the ball at the event is the
+main loss (37 of 55)**: the case for fine-tuning it on phone clips (#79), now
+that IMG_1089 has the ball on every frame. The finder's own rules lose 17.
+
+## Fine-tuning WASB on padel (#79, 2026-12-06)
+
+A first check on one clip: IMG_1089's ball, labelled on every rally frame
+(#77), split by rally, never a rally in two parts: 10 rallies train, 2 pick
+the epoch, 5 test. The model sees our court only, as it runs; hidden and out
+frames are taught as "no ball". `scripts/finetune_wasb.py`, run on a free
+Colab T4 (`notebooks/finetune_wasb.ipynb`): 8 epochs, about 6.5 minutes each
+for all layers and 3 for the late ones (a batch of 8 at full resolution needs
+over 10 GB, more than the M4's shared memory could spare).
+
+| IMG_1089, 5 test rallies (709 frames with the ball seen, 348 without) | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- |
+| Tennis weights | 65 % | 7 % | 27 % | 10 % | 0.74 |
+| Padel, late layers only (last stage and output) | 76 % | 4 % | 20 % | 7 % | 0.83 |
+| **Padel, all layers** | **80 %** | **5 %** | **15 %** | **5 %** | **0.85** |
+
+Right (all layers), per test rally: 63 → 84 %, 64 → 73 %, 57 → 83 %, 84 → 89 %
+and 51 → 67 %; the ball made up falls on four of the five.
+
+- **Fine-tuning works, and all layers beat the late ones,** mostly on misses
+  (27 % → 15 % against 20 %): a missed ball is one the early layers never
+  respond to, which retraining the late layers can't change.
+- **One clip only.** Same day, court and phone spot as the training rallies;
+  another clip is the real test.
+- The tennis weights score 72 % right on the same rallies on the M4 and 65 % on
+  Colab, where the video is decoded by another build and the network runs on
+  another GPU. Each comparison above is on the same machine and frames.
+
+### On clips it never saw
+
+The ball labelled on every rally frame of IMG_1086 (2 rallies, 481 frames) and
+IMG_1099 (4 rallies, 910 frames, filmed from higher behind the near baseline,
+a coach in front of the camera), neither used in training. The labels were
+made from the tennis weights' suggestions, which favours them where they were
+accepted (`scripts/score_ball_weights.py`, on the M4):
+
+| Clip | Weights | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| IMG_1086 | tennis | 76 % | 2 % | 22 % | 7 % | 0.85 |
+| IMG_1086 | padel, all layers | 76 % | 3 % | 21 % | **1 %** | 0.85 |
+| IMG_1099 | tennis | 65 % | 2 % | 33 % | 6 % | 0.78 |
+| IMG_1099 | padel, all layers | **74 %** | 3 % | **23 %** | 4 % | **0.83** |
+
+- **It carries over to another phone spot:** on IMG_1099, 9 points more of the
+  ball found and a third fewer misses.
+- **On IMG_1086 it finds the same balls but almost never makes one up.**
+- Trained on one clip; the next step is training on all three, holding rallies
+  of each out.
+
+### Trained on five clips
+
+The ball labelled on every rally frame of five clips: IMG_1089, 1086, 1099,
+1084 and 1085. Every third rally of each clip is held out for testing, so the
+test is 5 rallies of IMG_1089 (the same ones as above), one of IMG_1086 and
+one of IMG_1099. IMG_1084 and 1085 have a single rally each and are only
+trained on. 16 rallies train, 2 pick the epoch, 7 test. All layers, 8
+epochs, on a free Kaggle T4 (`notebooks/finetune_wasb_kaggle.ipynb`), about
+15 minutes an epoch. Scored again on the M4, all three weights on the same
+7 test rallies (1413 frames: 997 with the ball seen, 416 without):
+
+| Weights | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- |
+| Tennis | 73 % | 5 % | 22 % | 11 % | 0.80 |
+| Padel, IMG_1089 only | 80 % | 3 % | 18 % | **5 %** | 0.86 |
+| **Padel, five clips** | **83 %** | 4 % | **13 %** | 7 % | **0.87** |
+
+Per clip, right / ball made up:
+
+| Clip (test rallies) | Tennis | IMG_1089 only | Five clips |
+| --- | --- | --- | --- |
+| IMG_1089 (5) | 72 % / 11 % | 81 % / 5 % | **84 %** / 7 % |
+| IMG_1086 (1) | 82 % / 21 % | 80 % / **0 %** | **84 %** / 5 % |
+| IMG_1099 (1) | 70 % / 4 % | 71 % / **2 %** | **75 %** / 8 % |
+
+- **More clips find more of the ball:** misses fall from 18 % to 13 %, on
+  every clip, most on IMG_1099, the other phone spot (27 % → 22 %).
+- **But they make up a little more:** 5 % → 7 % of the frames without a ball.
+  The weights trained on IMG_1089 alone were the most careful.
+- **F1 barely moves (0.86 → 0.87)**: the gain is real but small. IMG_1086 and
+  IMG_1099 have one test rally each, so their rows are a rough guide only.
+- The check F1 was flat at 0.88 over the last two epochs: more epochs would add
+  little; more clips, from other courts and phone spots, should add more.
+- The labels of IMG_1084 and 1085 were made from the IMG_1089 weights'
+  suggestions; both are training clips only, so no test score leans on them.
