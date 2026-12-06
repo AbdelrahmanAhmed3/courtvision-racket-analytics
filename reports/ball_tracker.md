@@ -641,3 +641,24 @@ and 51 → 67 %; the ball made up falls on four of the five.
 - The tennis weights score 72 % right on the same rallies on the M4 and 65 % on
   Colab, where the video is decoded by another build and the network runs on
   another GPU. Each comparison above is on the same machine and frames.
+
+### On clips it never saw
+
+The ball labelled on every rally frame of IMG_1086 (2 rallies, 481 frames) and
+IMG_1099 (4 rallies, 910 frames, filmed from higher behind the near baseline,
+a coach in front of the camera), neither used in training. The labels were
+made from the tennis weights' suggestions, which favours them where they were
+accepted (`scripts/score_ball_weights.py`, on the M4):
+
+| Clip | Weights | Right | Wrong place | Missed | Ball made up | F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| IMG_1086 | tennis | 76 % | 2 % | 22 % | 7 % | 0.85 |
+| IMG_1086 | padel, all layers | 76 % | 3 % | 21 % | **1 %** | 0.85 |
+| IMG_1099 | tennis | 65 % | 2 % | 33 % | 6 % | 0.78 |
+| IMG_1099 | padel, all layers | **74 %** | 3 % | **23 %** | 4 % | **0.83** |
+
+- **It carries over to another phone spot:** on IMG_1099, 9 points more of the
+  ball found and a third fewer misses.
+- **On IMG_1086 it finds the same balls but almost never makes one up.**
+- Trained on one clip; the next step is training on all three, holding rallies
+  of each out.
