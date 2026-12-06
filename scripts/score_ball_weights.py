@@ -63,14 +63,13 @@ def main() -> None:
         models[Path(path).stem] = load_wasb_model(path, device)
     clips = []
     for labels, video in args.clip:
-        rallies, pixels = load_rallies(argparse.Namespace(labels=labels, video=video))
-        clips.append((Path(labels).stem, rallies, pixels))
+        clips.append((Path(labels).stem, load_rallies(labels, video)))
 
     print("| Clip | Weights | Right | Wrong place | Missed | Ball made up | F1 |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
-    for name, rallies, pixels in clips:
+    for name, rallies in clips:
         for label, model in models.items():
-            found = {r.start: predict(torch, model, device, pixels, r) for r in rallies}
+            found = {r.key: predict(torch, model, device, r) for r in rallies}
             print(f"| {name} " + line(label, score(rallies, found)), flush=True)
 
 
