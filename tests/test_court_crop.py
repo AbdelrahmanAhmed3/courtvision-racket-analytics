@@ -40,3 +40,14 @@ def test_a_lob_above_the_court_is_kept_anywhere_across_the_top():
     assert crop.contains(100.0, 20.0)
     assert crop.contains(1800.0, 20.0)
     assert not crop.contains(60.0, 450.0)  # still black beside the far end
+
+
+def test_an_upright_video_gets_black_bars_not_a_squashed_picture():
+    upright = court_estimate([[300, 1000], [780, 1000], [1000, 1400], [80, 1400]])
+    crop = court_crop(upright, (1080, 1920))
+    x0, y0, x1, y1 = crop.box
+    assert abs((x1 - x0) / (y1 - y0) - 16 / 9) < 0.01
+    kept = crop.apply(np.full((1920, 1080, 3), 200, np.uint8))
+    assert kept.shape[:2] == (y1 - y0, x1 - x0)
+    assert kept[(y1 - y0) // 2, 0, 0] == 0  # a black bar at the left edge
+    assert crop.to_image(-x0 + 10.0, 0.0)[0] == 10.0  # bars don't shift the ball

@@ -6,7 +6,8 @@ margin around it and raised for balls in the air, is kept, and so is the whole
 band across the top of the picture above it, where lobs fly; the rest (the
 next courts, beside ours) is black,
 and the picture is cropped to the kept part at the tracker's 16:9, so the ball
-is also bigger in the tracker's small input.
+is also bigger in the tracker's small input. A part too tall for 16:9, as in an
+upright (portrait) video, gets black bars beside it rather than being squashed.
 
 Court template units: x across the court (10 m), y along it (20 m), both 0 to 1.
 """
@@ -30,7 +31,8 @@ COURT_WIDTH_M, COURT_LENGTH_M = 10.0, 20.0
 class CourtCrop:
     polygon: np.ndarray  # image pixels: the court, raised, down to the bottom
     top: float  # and everything above this row is kept too
-    box: tuple[int, int, int, int]  # x0, y0, x1, y1 of the crop, in the image
+    # x0, y0, x1, y1 of the crop in the image; past its edges for black bars
+    box: tuple[int, int, int, int]
 
     def contains(self, x: float, y: float) -> bool:
         inside = cv2.pointPolygonTest(self.polygon.astype(np.float32), (x, y), False)
@@ -41,9 +43,19 @@ class CourtCrop:
         mask = np.zeros(frame.shape[:2], np.uint8)
         cv2.fillPoly(mask, [self.polygon.astype(np.int32)], 255)
         mask[: int(self.top) + 1] = 255
-        x0, y0, x1, y1 = self.box
         kept = cv2.bitwise_and(frame, frame, mask=mask)
-        return kept[y0:y1, x0:x1]
+        height, width = frame.shape[:2]
+        x0, y0, x1, y1 = self.box
+        inside = kept[max(y0, 0) : min(y1, height), max(x0, 0) : min(x1, width)]
+        return cv2.copyMakeBorder(
+            inside,
+            max(-y0, 0),
+            max(y1 - height, 0),
+            max(-x0, 0),
+            max(x1 - width, 0),
+            cv2.BORDER_CONSTANT,
+            value=0,
+        )
 
     def to_image(self, x: float, y: float) -> tuple[float, float]:
         """A point in the cropped frame back in the full picture."""
@@ -90,15 +102,24 @@ def court_crop(
 
 
 def _box(polygon, width: int, height: int, aspect: float):
-    """The polygon's bounding box, widened or heightened to aspect in the image."""
+    """The polygon's bounding box, widened or heightened to aspect.
+
+    Kept inside the image where it fits; where it can't (wider than an upright
+    picture), it is centred on the image and reaches past its edges.
+    """
     x0, y0 = polygon.min(axis=0)
     x1, y1 = polygon.max(axis=0)
     w, h = x1 - x0, y1 - y0
     if w / h < aspect:
-        w = min(h * aspect, width)
+        w = h * aspect
     else:
-        h = min(w / aspect, height)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    left = int(round(min(max(cx - w / 2, 0), width - w)))
-    top = int(round(min(max(cy - h / 2, 0), height - h)))
+        h = w / aspect
+
+    def place(centre, size, limit):
+        if size > limit:
+            return (limit - size) / 2
+        return min(max(centre - size / 2, 0), limit - size)
+
+    left = int(round(place((x0 + x1) / 2, w, width)))
+    top = int(round(place((y0 + y1) / 2, h, height)))
     return left, top, left + int(round(w)), top + int(round(h))
