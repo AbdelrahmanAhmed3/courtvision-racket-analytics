@@ -61,7 +61,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--labels", required=True, help="Labels JSON.")
     parser.add_argument("--video", required=True, help="The labelled video.")
-    parser.add_argument("--wasb-weights", default=str(DEFAULT_WASB_WEIGHTS))
+    parser.add_argument(
+        "--wasb-weights",
+        default=str(DEFAULT_WASB_WEIGHTS),
+        help="Other weights, e.g. fine-tuned on padel (#79), run on our court only "
+        "and cached as --tracks-<their name>-crop.json.",
+    )
     parser.add_argument("--device", default="auto")
     parser.add_argument(
         "--court-crop",
@@ -81,6 +86,10 @@ def main() -> None:
     runs = {"WASB (tennis)": ("wasb", False)}
     if args.court_crop:
         runs["WASB, court only"] = ("wasb-crop", True)
+    weights = Path(args.wasb_weights)
+    if weights != Path(DEFAULT_WASB_WEIGHTS):
+        # Fine-tuned weights (#79) learnt our court only, so they run cropped.
+        runs = {f"{weights.stem}, court only": (f"{weights.stem}-crop", True)}
     for name, (size, crop) in runs.items():
         cache = PREDICTIONS_DIR / f"{stem}--tracks-{size}.json"
         if cache.exists():

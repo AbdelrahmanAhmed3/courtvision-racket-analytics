@@ -78,6 +78,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--size", default="nano", help="RF-DETR size of the cache.")
     parser.add_argument(
+        "--ball",
+        help="Use the cache --tracks-<this>.json where a video has one, e.g. "
+        "wasb_padel_3clips-crop (the padel ball, #79), and --size elsewhere.",
+    )
+    parser.add_argument(
         "--split",
         choices=("halves", "rallies"),
         default="halves",
@@ -112,9 +117,11 @@ class Video:
     rows: dict  # segment start -> candidate rows (candidate_rows)
 
 
-def load_video(path: str, size: str) -> Video:
+def load_video(path: str, size: str, ball: str | None = None) -> Video:
     labels = load_labels(path)
-    cache = PREDICTIONS_DIR / f"{Path(path).stem}--tracks-{size}.json"
+    cache = PREDICTIONS_DIR / f"{Path(path).stem}--tracks-{ball}.json"
+    if ball is None or not cache.exists():
+        cache = PREDICTIONS_DIR / f"{Path(path).stem}--tracks-{size}.json"
     tracks = json.loads(cache.read_text())
     segments = [s for s in labels.segments if s.status == "label"]
     players, rows = {}, {}
@@ -234,7 +241,7 @@ def main() -> None:
     from sklearn.metrics import confusion_matrix
 
     args = parse_args()
-    videos = [load_video(path, args.size) for path in args.labels]
+    videos = [load_video(path, args.size, args.ball) for path in args.labels]
     keys = all_keys(videos)
     # Per video: method -> events, merged as the pipeline does unless named so.
     predicted = [defaultdict(list) for _ in videos]
@@ -297,7 +304,7 @@ def main() -> None:
     for feature, values in ranked[:6]:
         print(f"  {feature:16}{np.mean(values):+.3f}")
     for path in args.test_labels:
-        score_other_video(path, args.size, videos)
+        score_other_video(path, args.size, videos, args.ball)
     if args.save_model:
         save_model(args.save_model, videos)
 
@@ -352,9 +359,11 @@ def print_hitters_and_rallies(video: Video, hitters: dict, found_events: dict):
         )
 
 
-def score_other_video(path: str, size: str, videos: list[Video]) -> None:
+def score_other_video(
+    path: str, size: str, videos: list[Video], ball: str | None = None
+) -> None:
     """Train each model on every rally above, then score it on another video."""
-    other = load_video(path, size)
+    other = load_video(path, size, ball)
     x, y = stacked(videos, all_keys(videos))
     print(
         f"\n{other.labels.video}: every model trained on all the rallies above, "
