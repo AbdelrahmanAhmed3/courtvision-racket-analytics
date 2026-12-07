@@ -59,6 +59,7 @@ from demo_shots import (  # noqa: E402
     caption,
     load_model,
     predict_stroke,
+    shown_stroke,
 )
 from train_shot_classifier import track_poses  # noqa: E402
 from try_agreed_hits import same_hitter_hits  # noqa: E402
@@ -72,8 +73,17 @@ from try_swing_hits import (  # noqa: E402
     wrist_speeds,
 )
 
-from courtvision.analytics.ball_events import detect_ball_events  # noqa: E402
+from courtvision.analytics.ball_events import (  # noqa: E402
+    EventModel,
+    candidate_features,
+    detect_ball_events,
+)
+from courtvision.analytics.hidden_hits import (  # noqa: E402
+    MIN_TURN_DEGREES,
+    hidden_ball_hits,
+)
 from courtvision.detectors.base import Detection  # noqa: E402
+from courtvision.detectors.court_crop import CourtCrop, court_crop  # noqa: E402
 from courtvision.detectors.tracknet_adapter import BallPoint, get_device  # noqa: E402
 from courtvision.detectors.wasb_adapter import (  # noqa: E402
     DEFAULT_WASB_WEIGHTS,
@@ -85,13 +95,16 @@ from courtvision.evaluation.court import court_estimate  # noqa: E402
 from courtvision.evaluation.identity import replay_tracker  # noqa: E402
 from courtvision.evaluation.labels import (  # noqa: E402
     NEAR_TEAM,
-    STROKE_GROUPS,
     load_labels,
 )
 from courtvision.tracking.fixed_count_tracker import FixedCountTracker  # noqa: E402
 
 SWING_THRESHOLD = 1.5  # body heights per second; 71 % of found hits real on 1086+1089
-REACH = 3  # frames between the ball's impact and the swing peak
+REACH = 6  # frames between the ball's impact and the swing peak; a wrist peaks
+# from 5 frames before contact to 6 after (IMG_1100's labelled near hits)
+# On IMG_1100's rallies, 2.5 kept 5 real hits of 8 more (17 of 21 real in all).
+STRONG_SWING = 2.5
+HIT_APART_SECONDS = 0.3  # a hidden-ball hit this close to a found one is the same
 CHECK_BEFORE, CHECK_AFTER = 1.0, 0.7  # seconds of each check clip around the hit
 CHECK_SLOWER = 2  # check clips play at half speed
 
@@ -116,6 +129,53 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--name", default="overlay", help="Output name: <name>.mp4, .md, -check.mp4."
     )
+    parser.add_argument(
+        "--weights", help="Ball tracker weights (default: WASB's tennis weights)."
+    )
+    parser.add_argument(
+        "--court-crop",
+        action="store_true",
+        help="Show the ball tracker our court only (detectors.court_crop).",
+    )
+    parser.add_argument(
+        "--labels",
+        help="The clip's own labels: score the hits found against its near hits.",
+    )
+    parser.add_argument(
+        "--event-model",
+        help="Ball event model JSON (default: the shipped one, analytics.ball_events).",
+    )
+    parser.add_argument(
+        "--rallies-only",
+        action="store_true",
+        help="Keep hits inside the rallies of --labels only, and show those "
+        "rallies (until rallies are found automatically, #114).",
+    )
+    parser.add_argument(
+        "--swing-time",
+        action="store_true",
+        help="Put each hit at its swing peak, not at the ball's impact.",
+    )
+    parser.add_argument(
+        "--hidden-hits",
+        action="store_true",
+        help="Also find hits where the ball is hidden at contact "
+        "(analytics.hidden_hits).",
+    )
+    parser.add_argument(
+        "--strong-swing",
+        type=float,
+        default=STRONG_SWING,
+        help="Also keep ball turns the event model did not call impacts where the "
+        "nearest player's wrist peaks at least this fast (body heights per "
+        "second; 0: off).",
+    )
+    parser.add_argument(
+        "--min-turn",
+        type=float,
+        default=MIN_TURN_DEGREES,
+        help="Degrees the ball must turn for a hidden-ball hit.",
+    )
     return parser.parse_args()
 
 
@@ -124,21 +184,32 @@ def _frame_range(text: str) -> tuple[int, int]:
     return int(start), int(end)
 
 
-def ball_track(args, stem: str) -> list[BallPoint]:
-    """WASB's ball on every frame of the range, cached."""
-    cache = PREDICTIONS_DIR / f"{stem}--ball-wasb-{args.start}-{args.end}.json"
+def ball_track(args, stem: str, crop: CourtCrop | None) -> list[BallPoint]:
+    """WASB's ball on every frame of the range, cached per weights and crop."""
+    tag = "wasb" if args.weights is None else Path(args.weights).stem
+    tag += "-crop" if crop is not None else ""
+    cache = PREDICTIONS_DIR / f"{stem}--ball-{tag}-{args.start}-{args.end}.json"
     if not cache.exists():
         device = get_device(args.device)
-        model = load_wasb_model(ensure_wasb_weights(DEFAULT_WASB_WEIGHTS), device)
+        weights = args.weights or ensure_wasb_weights(DEFAULT_WASB_WEIGHTS)
+        model = load_wasb_model(weights, device)
         capture = cv2.VideoCapture(str(Path(args.input).expanduser()))
         frames = tqdm(
             read_frames(capture, args.start, args.end),
             total=args.end - args.start,
             desc="ball",
         )
+        if crop is not None:
+            frames = (crop.apply(frame) for frame in frames)
         points = infer_ball_track_frames(frames, args.start, model, device)
         capture.release()
-        cache.write_text(json.dumps([[p.frame, p.x, p.y] for p in points]) + "\n")
+        rows = []
+        for p in points:
+            x, y = p.x, p.y
+            if crop is not None and x is not None:
+                x, y = crop.to_image(x, y)
+            rows.append([p.frame, x, y])
+        cache.write_text(json.dumps(rows) + "\n")
     return [
         BallPoint(f, x, y, 0.0 if x is None else 1.0)
         for f, x, y in json.loads(cache.read_text())
@@ -195,11 +266,15 @@ def main() -> None:
         s.court_points for s in load_labels(args.court_from).segments if s.court_points
     )
     estimate = court_estimate(court_points)
-    ball = ball_track(args, stem)
+    crop = court_crop(estimate, (width, height)) if args.court_crop else None
+    ball = ball_track(args, stem, crop)
+    event_model = EventModel.load(args.event_model) if args.event_model else None
     players = tracked_players(args, fps)
     impacts = [
         (e.frame, e.track_id)
-        for e in detect_ball_events(ball, players, estimate, fps, height)
+        for e in detect_ball_events(
+            ball, players, estimate, fps, height, model=event_model
+        )
         if e.kind == "impact"
     ]
 
@@ -214,7 +289,51 @@ def main() -> None:
         for track_id, speed in speeds.items()
         for frame in peaks(speed, SWING_THRESHOLD, gap)
     ]
-    found = same_hitter_hits(impacts, players, swings, tracks, REACH)
+    found = same_hitter_hits(
+        impacts, players, swings, tracks, REACH, swing_time=args.swing_time
+    )
+    if args.strong_swing:
+        # Ball turns the event model did not call impacts (often an overhead,
+        # called a bounce), kept where the nearest player swung hard.
+        strong = [
+            (frame, track_id)
+            for track_id, speed in speeds.items()
+            for frame in peaks(speed, args.strong_swing, gap)
+        ]
+        turns = [
+            (c.frame, c.nearest_track_id)
+            for c in candidate_features(ball, players, estimate, fps, height)
+            if c.nearest_track_id is not None
+            and not any(abs(c.frame - f) <= 2 for f, _ in impacts)
+        ]
+        apart = round(HIT_APART_SECONDS * fps)
+        found += [
+            (frame, track_id)
+            for frame, track_id in same_hitter_hits(
+                turns, players, strong, tracks, REACH
+            )
+            if not any(abs(frame - f) < apart for f, _ in found)
+        ]
+        found.sort()
+    if args.hidden_hits:
+        hidden = hidden_ball_hits(
+            ball, tracks, swings, fps, min_turn_degrees=args.min_turn
+        )
+        apart = round(HIT_APART_SECONDS * fps)
+        found += [
+            (frame, track_id)
+            for frame, track_id in hidden
+            if not any(t == track_id and abs(f - frame) < apart for f, t in found)
+        ]
+        found.sort()
+    rallies = []
+    if args.rallies_only:
+        rallies = [
+            (s.start, s.end)
+            for s in load_labels(args.labels).segments
+            if s.status == "label"
+        ]
+        found = [(f, t) for f, t in found if any(a <= f < b for a, b in rallies)]
 
     model = load_model()
     video = SimpleNamespace(fps=fps, height=height)
@@ -228,7 +347,7 @@ def main() -> None:
         )
         hits.append(hit)
 
-    ranges = args.show or [(args.start, args.end)]
+    ranges = args.show or rallies or [(args.start, args.end)]
     shown = [h for h in hits if any(a <= h["frame"] < b for a, b in ranges)]
     for number, hit in enumerate(shown, start=1):
         hit["number"] = number
@@ -267,6 +386,45 @@ def main() -> None:
         f"peaks, {len(hits)} agreed hits, {len(shown)} shown -> "
         f"{out.relative_to(REPO_ROOT)}/{args.name}*"
     )
+    if args.labels:
+        print(score_against(load_labels(args.labels), hits, fps))
+
+
+def score_against(labels, hits: list[dict], fps: float) -> str:
+    """How many hits found are labelled near hits (within 2 frames at 25 fps),
+    and how many of those have the labelled stroke."""
+    tolerance = max(1, round(2 * fps / 25))
+    near = [
+        e
+        for s in labels.segments
+        for e in s.events
+        if e.kind == "impact" and e.player in NEAR_TEAM
+    ]
+    matched, real, with_stroke, stroke_right = set(), 0, 0, 0
+    for hit in hits:
+        event = next(
+            (
+                e
+                for e in near
+                if abs(e.frame - hit["frame"]) <= tolerance and id(e) not in matched
+            ),
+            None,
+        )
+        if event is None:
+            continue
+        matched.add(id(event))
+        real += 1
+        if event.stroke:
+            with_stroke += 1
+            stroke_right += event.stroke == hit["stroke"]
+    text = (
+        f"Against {len(near)} labelled near hits: {real} of {len(hits)} found are "
+        f"real ({real / max(len(hits), 1):.0%}), {real / max(len(near), 1):.0%} of "
+        "the near hits found"
+    )
+    if with_stroke:
+        text += f"; stroke right on {stroke_right} of {with_stroke} labelled"
+    return text
 
 
 def write_video(path, video, pieces, hits, skeletons) -> None:
@@ -328,12 +486,13 @@ def table(stem, ranges, fps, hits, summary, model) -> str:
         f"Model: {model['name']} on the near players' pose (#62). Hits found "
         f"automatically over the whole clip: {summary['ball_impacts']} ball impacts "
         f"and {summary['swing_peaks']} swing peaks, {summary['hits']} where they "
-        f"agree, {len(hits)} of them in this video. On labelled phone clips this "
-        "finds about 1 hit in 4, and 71 % of what it finds is real.\n"
+        f"agree, {len(hits)} of them in this video. Overheads are shown as "
+        "overhead only, and forehand or backhand only where the racket wrist "
+        "was seen at contact (demo_shots.shown_stroke).\n"
     )
     for player in NEAR_TEAM:
         counts = Counter(
-            h["stroke"] for h in hits if h["player"] == player and "stroke" in h
+            shown_stroke(h) for h in hits if h["player"] == player and "stroke" in h
         )
         if counts:
             listed = ", ".join(
@@ -341,7 +500,8 @@ def table(stem, ranges, fps, hits, summary, model) -> str:
             )
             lines.append(f"- **P{player}:** {listed}")
     lines.append(
-        "\n| # | Time | Player | Stroke | Group | Sure | Real hit? | Stroke right? |"
+        "\n| # | Time | Player | Shown | Model's stroke | Sure | Real hit? "
+        "| Stroke right? |"
     )
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for hit in hits:
@@ -350,8 +510,8 @@ def table(stem, ranges, fps, hits, summary, model) -> str:
             str(hit["number"]),
             _time(hit["frame"] / fps),
             f"P{hit['player']}" if hit["player"] else "?",
+            shown_stroke(hit) if "stroke" in hit else "–",
             stroke,
-            STROKE_GROUPS.get(stroke, "–"),
             f"{hit['confidence']:.0%}" if "confidence" in hit else "–",
             "",
             "",

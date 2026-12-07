@@ -59,6 +59,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--labels", nargs="+", required=True, help="Labels files.")
     parser.add_argument("--folds", type=int, default=5, help="Rally folds.")
     parser.add_argument(
+        "--model",
+        choices=("boosted trees", "random forest", "logistic regression"),
+        help="Model to save (default: the best in the rally folds). On IMG_1100, "
+        "never trained on, logistic regression named 10 of 20 strokes right and "
+        "17 of 20 groups, boosted trees 8 and 13.",
+    )
+    parser.add_argument(
         "--racket-hand",
         choices=("right", "left", "fastest"),
         default="right",
@@ -280,6 +287,9 @@ def main() -> None:
             print(line + " |")
         best = max(results, key=lambda n: np.mean(results[n] == y))
         print(f"\nBest: {best}\n")
+        if args.model:
+            best = args.model
+            print(f"Saving {best}, as asked\n")
         print("\n".join(per_class(y, results[best])) + "\n")
         _save(models()[best](), X, y, target, best)
         if target == "stroke":
