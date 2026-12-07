@@ -89,13 +89,14 @@ def agreed_hits(ball_frames, swing_peaks, reach: int) -> list[tuple[int, int]]:
 
 
 def same_hitter_hits(
-    impacts, players, swing_peaks, tracks, reach: int
+    impacts, players, swing_peaks, tracks, reach: int, swing_time: bool = False
 ) -> list[tuple[int, int]]:
     """Like agreed_hits, but the player the ball model names as nearest the ball
     must be the one who swung: their box centres at most a box width apart.
 
     impacts: (frame, track ID of the nearest player, from the four-ID tracker);
-    tracks: the near players' pose boxes by frame, as (track ID, box).
+    tracks: the near players' pose boxes by frame, as (track ID, box). With
+    swing_time, a hit is at the swing peak's frame, not the ball's.
     """
     hits, used = [], set()
     for frame, nearest in sorted(impacts):
@@ -112,7 +113,7 @@ def same_hitter_hits(
         if near:
             _, peak, track_id = min(near)
             used.add((peak, track_id))
-            hits.append((frame, track_id))
+            hits.append((peak if swing_time else frame, track_id))
     return hits
 
 

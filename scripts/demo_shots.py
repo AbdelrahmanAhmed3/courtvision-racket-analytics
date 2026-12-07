@@ -38,6 +38,8 @@ from train_shot_classifier import MODEL_DIR, hitter_poses, track_poses  # noqa: 
 from try_swing_hits import load_pose, near_player_tracks  # noqa: E402
 
 from courtvision.analytics.shot_types import (  # noqa: E402
+    BACKHAND_SIDE,
+    FOREHAND_SIDE,
     MIN_SCORE,
     ball_side,
     hit_features,
@@ -146,16 +148,31 @@ def load_ball(path: str | None) -> dict[int, tuple[float, float]] | None:
     return {int(f): (float(x), float(y)) for f, x, y in rows if x is not None}
 
 
+def shown_stroke(hit: dict) -> str:
+    """What the demo says, no more than the model is right about.
+
+    Overheads are only "overhead": vibora, bandeja and smash are mixed up (4 of
+    7 viboras on IMG_1100 called bandeja). Forehand or backhand is named only
+    where the racket wrist was seen at contact, where the side was right on all
+    14 of IMG_1100's side strokes; every side mistake there came with the wrist
+    hidden, as on a backhand, the arm across the body. Otherwise the group.
+    """
+    stroke = hit["stroke"]
+    group = STROKE_GROUPS[stroke]
+    if group == "overhead":
+        return "overhead"
+    sided = stroke in FOREHAND_SIDE or stroke in BACKHAND_SIDE
+    if sided and hit.get("side_from") != "racket":
+        return group.replace("_", " ")
+    return stroke.replace("_", " ")
+
+
 def caption(hit: dict) -> str:
     if "stroke" not in hit:
         return f"P{hit['player']} | no pose"
-    stroke = hit["stroke"].replace("_", " ")
-    group = STROKE_GROUPS[hit["stroke"]].replace("_", " ")
-    if hit.get("side_from") == "none":  # a guess from the rest of the body
-        return f"P{hit['player']} | {stroke}? | racket and ball hidden"
-    if hit.get("side_from") == "ball":
-        return f"P{hit['player']} | {stroke} | {group} | side from the ball"
-    return f"P{hit['player']} | {stroke} | {group} | {hit['confidence']:.0%}"
+    shown = shown_stroke(hit)
+    model = f"{hit['stroke'].replace('_', ' ')} {hit['confidence']:.0%}"
+    return f"P{hit['player']} | {shown} | model: {model}"
 
 
 def write_overlay(path: Path, video: str, labels, hits, skeletons, ball=None) -> None:
