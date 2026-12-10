@@ -181,6 +181,11 @@ def parse_args() -> argparse.Namespace:
         help="Degrees the ball must turn for a hidden-ball hit.",
     )
     parser.add_argument(
+        "--stroke-model",
+        help="Saved stroke model (default: outputs/models/shot_stroke.joblib); "
+        "a two-step one also reads the ball (#117).",
+    )
+    parser.add_argument(
         "--drop-shoes",
         action="store_true",
         help="Drop ball points that stay on a player's feet: a shoe, not the ball.",
@@ -372,7 +377,7 @@ def main() -> None:
         ]
         found = [(f, t) for f, t in found if any(a <= f < b for a, b in rallies)]
 
-    model = load_model()
+    model = load_model(args.stroke_model)
     video = SimpleNamespace(fps=fps, height=height)
     ball_at = {p.frame: (p.x, p.y) for p in ball if p.x is not None}
     hits = []

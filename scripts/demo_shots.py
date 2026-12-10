@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
@@ -40,9 +41,12 @@ from try_swing_hits import load_pose, near_player_tracks  # noqa: E402
 from courtvision.analytics.shot_types import (  # noqa: E402
     BACKHAND_SIDE,
     FOREHAND_SIDE,
+    INPUT_NAMES,
     MIN_SCORE,
     ball_side,
+    exact_stroke,
     hit_features,
+    hit_inputs,
     pick_stroke,
 )
 from courtvision.evaluation.court import court_estimate  # noqa: E402
@@ -83,10 +87,12 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_model():
+def load_model(path: str | None = None):
+    """The saved stroke model: the one named, else the stroke model of #62. A
+    two-step model (train_shot_classifier.py --ball) names the group."""
     import joblib
 
-    return joblib.load(MODEL_DIR / "shot_stroke.joblib")
+    return joblib.load(path or MODEL_DIR / "shot_stroke.joblib")
 
 
 def predict_hits(labels, pose, model, ball=None) -> tuple[list[dict], dict]:
@@ -122,12 +128,25 @@ def predict_stroke(model, poses, frame: int, video, estimate, ball) -> dict:
     ``video`` has the clip's fps and height; ``ball`` maps frame to the ball's
     (x, y), or is None.
     """
-    features = hit_features(poses, frame, video.fps, video.height, estimate)
+    two_step = len(model["features"]) == len(INPUT_NAMES)
+    if two_step:
+        features = hit_inputs(poses, frame, video.fps, video.height, estimate, ball)
+    else:
+        features = hit_features(poses, frame, video.fps, video.height, estimate)
     if features is None:
         return {}
     probabilities = model["model"].predict_proba(features[None, :])[0]
     contact = poses[min(poses, key=lambda f: abs(f - frame))]
     side = ball_side(contact, ball_x(ball, frame))
+    if two_step:  # the group by the model, the stroke inside it by the rules
+        best = int(np.argmax(probabilities))
+        group = str(model["model"].classes_[best])
+        stroke, side_from = exact_stroke(group, features, side)
+        return {
+            "stroke": stroke,
+            "confidence": float(probabilities[best]),
+            "side_from": side_from,
+        }
     stroke, confidence, side_from = pick_stroke(
         model["model"].classes_, probabilities, features, side
     )

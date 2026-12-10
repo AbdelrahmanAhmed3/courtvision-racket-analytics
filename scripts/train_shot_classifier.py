@@ -13,13 +13,22 @@ and for its group, against two baselines: always the most common class, and
 "hitting wrist above the head is an overhead". Then each is trained on every
 example and saved for the demo.
 
+With --ball, the ball's path around the hit is added (#117) and the stroke is
+named in two steps: a model picks the group from the pose and the ball, then a
+player's rules name the stroke inside it (shot_types.exact_stroke). Each naming
+is scored as right, close (same group) or bad (another group, or the wrong side
+of the body). --test scores models trained on --labels on other labels files.
+
 Example:
     python scripts/train_shot_classifier.py --labels evaluation/labels/IMG_10*.json
+    python scripts/train_shot_classifier.py --labels evaluation/labels/IMG_10*.json \
+        --ball wasb_padel_3clips-crop --test evaluation/labels/IMG_1100.json
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -31,15 +40,24 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from try_swing_hits import POSE_DIR, load_pose, near_player_tracks  # noqa: E402
+from try_swing_hits import (  # noqa: E402
+    POSE_DIR,
+    PREDICTIONS_DIR,
+    load_pose,
+    near_player_tracks,
+)
 
 from courtvision.analytics.shot_types import (  # noqa: E402
     BACKHAND_SIDE,
     FEATURE_NAMES,
     FOREHAND_SIDE,
+    INPUT_NAMES,
     RACKET_HAND,
     PoseFrame,
-    hit_features,
+    ball_side,
+    exact_stroke,
+    hit_inputs,
+    miss_level,
     pick_stroke,
 )
 from courtvision.evaluation.court import court_estimate  # noqa: E402
@@ -71,7 +89,34 @@ def parse_args() -> argparse.Namespace:
         default="right",
         help="The hitting wrist: the racket hand's, or the faster one per hit.",
     )
+    parser.add_argument(
+        "--ball",
+        help="Name of the cached ball track to add the ball's features from, as "
+        "in outputs/predictions/<clip>--tracks-<name>.json or --ball-<name>-*.json.",
+    )
+    parser.add_argument(
+        "--test", nargs="+", default=[], help="Labels files to score on, not train."
+    )
     return parser.parse_args()
+
+
+def ball_of(stem: str, name: str | None):
+    """segment -> the cached ball by frame, where seen; nothing without a cache."""
+    tracks = PREDICTIONS_DIR / f"{stem}--tracks-{name}.json"
+    whole = sorted(PREDICTIONS_DIR.glob(f"{stem}--ball-{name}-*.json"))
+    if name is None or not (tracks.exists() or whole):
+        return lambda segment: None
+    if tracks.exists():
+        segments = json.loads(tracks.read_text())["segments"]
+        rows_of = lambda segment: segments[str(segment.start)]["ball"]  # noqa: E731
+    else:
+        rows = json.loads(whole[0].read_text())
+        rows_of = lambda segment: rows  # noqa: E731
+    return lambda segment: {
+        int(f): (float(x), float(y))
+        for f, x, y in rows_of(segment)
+        if x is not None and segment.start <= f < segment.end
+    }
 
 
 def track_poses(pose, tracks, row_of) -> dict[int, dict[int, PoseFrame]]:
@@ -104,8 +149,12 @@ def hitter_poses(by_track, player_of, player: int, frame: int):
     return by_track[present[0 if player == 1 else 1][1]], "side"
 
 
-def examples(paths: list[str], racket_hand: str | None = RACKET_HAND):
-    rows, strokes, rallies, sources = [], [], [], Counter()
+def examples(
+    paths: list[str], racket_hand: str | None = RACKET_HAND, ball: str | None = None
+):
+    """Each labelled near hit's inputs (INPUT_NAMES; the ball's are nan without
+    a ball cache), stroke, rally and the ball's side of the body at contact."""
+    rows, strokes, rallies, sources, sides = [], [], [], Counter(), []
     for path in paths:
         stem = Path(path).stem
         if not (POSE_DIR / f"{stem}--rtmpose-m.npz").exists():
@@ -113,9 +162,11 @@ def examples(paths: list[str], racket_hand: str | None = RACKET_HAND):
             continue
         labels = load_labels(path)
         pose = load_pose(stem)
+        segment_ball = ball_of(stem, ball)
         for segment in labels.segments:
             if segment.status != "label" or segment.rally_start is None:
                 continue
+            seen = segment_ball(segment)
             tracks, row_of = near_player_tracks(pose, segment, labels.fps)
             by_track = track_poses(pose, tracks, row_of)
             player_of = players_by_track(segment, tracks)
@@ -132,12 +183,13 @@ def examples(paths: list[str], racket_hand: str | None = RACKET_HAND):
                 )
                 features = None
                 if poses is not None:
-                    features = hit_features(
+                    features = hit_inputs(
                         poses,
                         event.frame,
                         labels.fps,
                         labels.height,
                         estimate,
+                        seen,
                         racket_hand,
                     )
                 if features is None:
@@ -147,7 +199,101 @@ def examples(paths: list[str], racket_hand: str | None = RACKET_HAND):
                 rows.append(features)
                 strokes.append(event.stroke)
                 rallies.append(f"{stem}:{segment.start}")
-    return np.array(rows), np.array(strokes), np.array(rallies), sources
+                contact = poses[min(poses, key=lambda f: abs(f - event.frame))]
+                sides.append(ball_side(contact, _ball_x(seen, event.frame)))
+    return (
+        np.array(rows),
+        np.array(strokes),
+        np.array(rallies),
+        sources,
+        np.array(sides),
+    )
+
+
+def _ball_x(seen, frame: int, reach: int = 3) -> float | None:
+    near = [f for f in range(frame - reach, frame + reach + 1) if seen and f in seen]
+    return seen[min(near, key=lambda f: abs(f - frame))][0] if near else None
+
+
+POSE_ONLY = slice(0, len(FEATURE_NAMES))
+
+
+def two_step(model, X, sides) -> np.ndarray:
+    """Each hit's stroke: the model's group, then the rules inside it."""
+    return np.array(
+        [
+            exact_stroke(group, row, side)[0]
+            for group, row, side in zip(model.predict(X), X, sides, strict=True)
+        ]
+    )
+
+
+def levels(strokes, predicted) -> str:
+    count = Counter(
+        miss_level(a, b, STROKE_GROUPS) for a, b in zip(strokes, predicted, strict=True)
+    )
+    group = np.mean(
+        [
+            STROKE_GROUPS[a] == STROKE_GROUPS[b]
+            for a, b in zip(strokes, predicted, strict=True)
+        ]
+    )
+    return f"{count['right']} | {count['close']} | {count['bad']} | {group:.0%}"
+
+
+def two_step_report(X, strokes, rallies, sides, folds: int) -> str:
+    """Rally-held-out scores of naming in two steps, with and without the ball,
+    against the stroke model alone; returns the model with the fewest bad."""
+    from sklearn.model_selection import GroupKFold
+
+    groups_of = np.array([STROKE_GROUPS[s] for s in strokes])
+    print("## two steps: the group by a model, the stroke by rules (#117)\n")
+    print("| Model | Inputs | Right | Close | Bad | Group right |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    bad = {}
+    for name, make in models().items():
+        for inputs, columns in (("pose", POSE_ONLY), ("pose + ball", slice(None))):
+            predicted = np.empty(len(strokes), dtype=object)
+            for train, test in GroupKFold(n_splits=folds).split(X, strokes, rallies):
+                model = make().fit(X[train][:, columns], groups_of[train])
+                named = model.predict(X[test][:, columns])
+                predicted[test] = [
+                    exact_stroke(g, X[row], sides[row])[0]
+                    for g, row in zip(named, test, strict=True)
+                ]
+            print(f"| {name} | {inputs} | {levels(strokes, predicted)} |")
+            if inputs == "pose + ball":
+                bad[name] = sum(
+                    miss_level(a, b, STROKE_GROUPS) == "bad"
+                    for a, b in zip(strokes, predicted, strict=True)
+                )
+    print()
+    return min(bad, key=bad.get)
+
+
+def test_report(args, hand, X, strokes, sides) -> None:
+    """Models trained on every --labels hit, scored on the --test files."""
+    Xt, yt, _, sources, sides_t = examples(args.test, hand, args.ball)
+    groups_of = np.array([STROKE_GROUPS[s] for s in strokes])
+    clips = ", ".join(Path(p).stem for p in args.test)
+    print(f"## on {len(yt)} hits never trained on: {clips}\n")
+    print("| Model | Naming | Right | Close | Bad | Group right |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for name, make in models().items():
+        direct = make().fit(X[:, POSE_ONLY], strokes).predict(Xt[:, POSE_ONLY])
+        print(f"| {name} | the stroke from the pose | {levels(yt, direct)} |")
+        for inputs, columns in (("pose", POSE_ONLY), ("pose + ball", slice(None))):
+            model = make().fit(X[:, columns], groups_of)
+            named = np.array(
+                [
+                    exact_stroke(g, row, side)[0]
+                    for g, row, side in zip(
+                        model.predict(Xt[:, columns]), Xt, sides_t, strict=True
+                    )
+                ]
+            )
+            print(f"| {name} | two steps, {inputs} | {levels(yt, named)} |")
+    print()
 
 
 def models():
@@ -256,7 +402,8 @@ def per_class(y, predicted) -> list[str]:
 def main() -> None:
     args = parse_args()
     hand = None if args.racket_hand == "fastest" else args.racket_hand
-    X, strokes, rallies, sources = examples(args.labels, hand)
+    X_all, strokes, rallies, sources, sides = examples(args.labels, hand, args.ball)
+    X = X_all[:, POSE_ONLY]
     groups_of = np.array([STROKE_GROUPS[s] for s in strokes])
     print(
         f"{len(X)} hits from {len(set(rallies))} rallies; hitter pose: {dict(sources)}"
@@ -294,15 +441,21 @@ def main() -> None:
         _save(models()[best](), X, y, target, best)
         if target == "stroke":
             side_rule_report(X, strokes, rallies, args.folds, results)
+    if args.ball:
+        best = two_step_report(X_all, strokes, rallies, sides, args.folds)
+        best = args.model or best
+        _save(models()[best](), X_all, groups_of, "two_step", best, INPUT_NAMES)
+    if args.test:
+        test_report(args, hand, X_all, strokes, sides)
 
 
-def _save(model, X, y, target: str, name: str) -> None:
+def _save(model, X, y, target: str, name: str, features=FEATURE_NAMES) -> None:
     import joblib
 
     model.fit(X, y)
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     path = MODEL_DIR / f"shot_{target}.joblib"
-    joblib.dump({"model": model, "features": FEATURE_NAMES, "name": name}, path)
+    joblib.dump({"model": model, "features": features, "name": name}, path)
     print(f"Saved {path.relative_to(REPO_ROOT)} ({name}, all {len(y)} hits)\n")
 
 
