@@ -241,3 +241,188 @@ def pick_stroke(
         allowed = np.array([c not in ruled_out for c in classes])
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
     return str(classes[best]), float(probabilities[best]), source
+
+
+# What the ball does around a hit (#117). Several strokes are told apart by the
+# ball, not the body: a lob climbs after the hit, a serve has no ball followed
+# before it. Speeds are in picture heights per second, positive down the image.
+BALL_FEATURE_NAMES = (
+    "ball_out_dy",  # vertical speed after the hit (negative: up the picture)
+    "ball_out_speed",
+    "ball_rise",  # how far up the picture the ball climbs within RISE_SECONDS
+    "ball_in_dy",  # vertical speed before the hit
+    "ball_in_speed",
+    "ball_followed",  # seconds the ball was followed up to the hit, to a maximum
+    "ball_over_head",  # the ball above the nose at contact, body heights
+)
+INPUT_NAMES = FEATURE_NAMES + BALL_FEATURE_NAMES
+BALL_REACH_SECONDS = 0.4  # how far from the hit the ball's path is looked for
+BALL_PATH_POINTS = 5  # seen positions a direction is measured over
+RISE_SECONDS = 0.6
+FOLLOWED_GAP_SECONDS = 0.5  # the ball unseen this long was not being followed
+FOLLOWED_MAX_SECONDS = 5.0
+CONTACT_BALL_REACH = 4  # frames from the hit to take the ball's place at contact
+
+Ball = Mapping[int, tuple[float, float]]  # frame -> the ball's (x, y), where seen
+
+
+def ball_features(
+    ball: Ball | None,
+    hit_frame: int,
+    fps: float,
+    image_height: int,
+    contact: PoseFrame | None = None,
+) -> np.ndarray:
+    """The ball's features around a hit, in the order of BALL_FEATURE_NAMES; nan
+    where the ball was not seen. ``contact`` is the hitter's pose at the hit."""
+    features = dict.fromkeys(BALL_FEATURE_NAMES, np.nan)
+    if not ball:
+        return np.array([features[name] for name in BALL_FEATURE_NAMES])
+    reach = round(BALL_REACH_SECONDS * fps)
+    after = [f for f in range(hit_frame + 1, hit_frame + reach + 1) if f in ball]
+    before = [f for f in range(hit_frame - reach, hit_frame) if f in ball]
+    out = _ball_velocity(ball, after[:BALL_PATH_POINTS], fps, image_height)
+    into = _ball_velocity(ball, before[-BALL_PATH_POINTS:], fps, image_height)
+    if out is not None:
+        features["ball_out_dy"] = out[1]
+        features["ball_out_speed"] = float(np.hypot(*out))
+    if into is not None:
+        features["ball_in_dy"] = into[1]
+        features["ball_in_speed"] = float(np.hypot(*into))
+    near = range(hit_frame - CONTACT_BALL_REACH, hit_frame + CONTACT_BALL_REACH + 1)
+    seen_near = [f for f in near if f in ball]
+    if seen_near:
+        at = ball[min(seen_near, key=lambda f: abs(f - hit_frame))]
+        later = [
+            ball[f][1]
+            for f in range(hit_frame + 1, hit_frame + round(RISE_SECONDS * fps))
+            if f in ball
+        ]
+        if later:
+            features["ball_rise"] = float((at[1] - min(later)) / image_height)
+        if contact is not None and contact.scores[NOSE] >= MIN_SCORE:
+            up = contact.points[NOSE][1] - at[1]
+            features["ball_over_head"] = float(up / _box_height(contact))
+    features["ball_followed"] = _followed_seconds(ball, hit_frame, fps)
+    return np.array([features[name] for name in BALL_FEATURE_NAMES])
+
+
+def _ball_velocity(ball: Ball, frames: list[int], fps: float, image_height: int):
+    if len(frames) < 2:
+        return None
+    first, last = ball[frames[0]], ball[frames[-1]]
+    scale = fps / (frames[-1] - frames[0]) / image_height
+    return (last[0] - first[0]) * scale, (last[1] - first[1]) * scale
+
+
+def _followed_seconds(ball: Ball, hit_frame: int, fps: float) -> float:
+    """How long the ball had been followed when it was hit: back from the hit to
+    the first stretch of FOLLOWED_GAP_SECONDS without it."""
+    gap = round(FOLLOWED_GAP_SECONDS * fps)
+    limit = round(FOLLOWED_MAX_SECONDS * fps)
+    frame = hit_frame
+    while hit_frame - frame < limit:
+        back = next(
+            (f for f in range(frame - 1, frame - gap - 1, -1) if f in ball), None
+        )
+        if back is None:
+            break
+        frame = back
+    return min(hit_frame - frame, limit) / fps
+
+
+def hit_inputs(
+    poses: Mapping[int, PoseFrame],
+    hit_frame: int,
+    fps: float,
+    image_height: int,
+    estimate: HomographyEstimate | None = None,
+    ball: Ball | None = None,
+    racket_hand: str | None = RACKET_HAND,
+) -> np.ndarray | None:
+    """The hitter's and the ball's features around a hit, in the order of
+    INPUT_NAMES; None if no pose is near the hit."""
+    pose = hit_features(poses, hit_frame, fps, image_height, estimate, racket_hand)
+    if pose is None:
+        return None
+    contact = poses[_nearest_frame(poses, hit_frame, CONTACT_REACH)]
+    around = ball_features(ball, hit_frame, fps, image_height, contact)
+    return np.concatenate([pose, around])
+
+
+# Where the racket hand is around the head at contact, as on a clock seen from
+# behind the player: 12 straight above, 3 out to the racket side. A player's
+# rule of thumb for the overheads: a rulo from about 11, a smash from 12, a
+# bandeja from 1 to 2, a vibora from 2 to 3. Measured at the wrist, not the
+# racket head, the labelled overheads sit later: smashes about 12, bandejas
+# 1 to 4 (middle 2.4), viboras 2.3 to 3.4, so the last line is drawn at 2.2.
+RULO_BEFORE_HOURS = -0.5
+SMASH_BEFORE_HOURS = 0.75
+BANDEJA_BEFORE_HOURS = 2.2
+
+
+def clock_hours(features: np.ndarray) -> float:
+    """The racket wrist's place around the head at contact, in clock hours from
+    12 towards the racket side (11 o'clock is -1); nan if the wrist is hidden."""
+    up = features[FEATURE_NAMES.index("wrist_over_head")]
+    side = _racket_side(features)
+    if np.isnan(up) or np.isnan(side):
+        return np.nan
+    return float(np.degrees(np.arctan2(side, up)) / 30)
+
+
+def _racket_side(features: np.ndarray) -> float:
+    """How far the racket wrist is out on its own side of the body; negative
+    across the body. A left-hander's is mirrored."""
+    side = features[FEATURE_NAMES.index("wrist_side")]
+    right_handed = features[FEATURE_NAMES.index("right_wrist_hits")] != 0
+    return side if right_handed else -side
+
+
+def exact_stroke(
+    group: str, features: np.ndarray, ball: float = np.nan
+) -> tuple[str, str]:
+    """The stroke inside a group, by a player's rules, and what said the side.
+
+    The side of the body is the racket wrist's where it is seen ("racket"); else
+    the ball's at contact (``ball``, from ball_side); else the backhand
+    ("hidden"): the wrist is hidden on 14 of 21 labelled backhands, the arm
+    across the body, and on 5 of 30 forehands. An overhead is named by the
+    clock. A lob or a serve has no side. A bajada is not told from the other
+    overheads here: nothing says yet that the ball came off the glass.
+    """
+    side, source = _racket_side(features), "racket"
+    if np.isnan(side):
+        right_handed = features[FEATURE_NAMES.index("right_wrist_hits")] != 0
+        side, source = (ball if right_handed else -ball), "ball"
+    if np.isnan(side):
+        side, source = -1.0, "hidden"
+    if group == "ground_stroke":
+        return ("forehand" if side > 0 else "backhand"), source
+    if group == "volley":
+        return ("forehand_volley" if side > 0 else "backhand_volley"), source
+    if group == "overhead":
+        hours = clock_hours(features)
+        if np.isnan(hours):
+            return "bandeja", "hidden"  # the commonest; the caption says overhead
+        if hours < RULO_BEFORE_HOURS:
+            return "rulo", "racket"
+        if hours < SMASH_BEFORE_HOURS:
+            return "smash", "racket"
+        return ("bandeja" if hours < BANDEJA_BEFORE_HOURS else "vibora"), "racket"
+    by_group = {"lob": "lob", "serve": "serve", "soft": "drop_shot", "other": "glass"}
+    return by_group[group], "none"
+
+
+def miss_level(true: str, predicted: str, group_of: Mapping[str, str]) -> str:
+    """How wrong a named stroke is: "right"; "close", another stroke of the same
+    group (a vibora for a bandeja); or "bad", another group or the wrong side of
+    the body (a backhand for a forehand)."""
+    if true == predicted:
+        return "right"
+    sides = {true in FOREHAND_SIDE, predicted in FOREHAND_SIDE}
+    sided = (true in FOREHAND_SIDE | BACKHAND_SIDE) and (
+        predicted in FOREHAND_SIDE | BACKHAND_SIDE
+    )
+    swapped = sided and len(sides) == 2
+    return "close" if group_of[true] == group_of[predicted] and not swapped else "bad"
