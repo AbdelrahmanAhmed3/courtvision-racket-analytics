@@ -172,3 +172,18 @@ def test_a_wrist_well_under_the_head_at_contact_is_not_an_overhead():
     low = highest(0.2)  # the follow-through went high, the contact was low
     low[FEATURE_NAMES.index("wrist_over_head")] = -0.5
     assert pick_group(classes, np.array([0.4, 0.6]), low) == ("lob", 0.4)
+
+
+def test_a_ball_that_climbs_high_after_the_hit_makes_it_a_lob():
+    classes = np.array(["ground_stroke", "lob", "overhead"])
+    inputs = np.full(len(INPUT_NAMES), np.nan)
+    inputs[INPUT_NAMES.index("ball_rise")] = 0.6
+    assert pick_group(classes, np.array([0.5, 0.2, 0.3]), inputs) == ("lob", 0.5)
+    assert pick_group(classes, np.array([0.2, 0.2, 0.6]), inputs)[0] == "overhead"
+    inputs[INPUT_NAMES.index("ball_rise")] = 0.2
+    assert pick_group(classes, np.array([0.5, 0.2, 0.3]), inputs)[0] == "ground_stroke"
+
+
+def test_a_wrist_in_front_of_the_body_is_a_backhand():
+    assert exact_stroke("volley", pose_features(0.0, 0.05))[0] == "backhand_volley"
+    assert exact_stroke("volley", pose_features(0.0, 0.2))[0] == "forehand_volley"
