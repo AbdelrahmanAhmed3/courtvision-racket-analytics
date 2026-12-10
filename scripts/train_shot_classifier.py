@@ -58,6 +58,7 @@ from courtvision.analytics.shot_types import (  # noqa: E402
     exact_stroke,
     hit_inputs,
     miss_level,
+    pick_group,
     pick_stroke,
 )
 from courtvision.evaluation.court import court_estimate  # noqa: E402
@@ -218,12 +219,14 @@ def _ball_x(seen, frame: int, reach: int = 3) -> float | None:
 POSE_ONLY = slice(0, len(FEATURE_NAMES))
 
 
-def two_step(model, X, sides) -> np.ndarray:
-    """Each hit's stroke: the model's group, then the rules inside it."""
+def two_step(model, X, sides, columns=slice(None)) -> np.ndarray:
+    """Each hit's stroke: the model's group from the columns it was trained on
+    (pick_group), then the rules inside it (exact_stroke)."""
+    probabilities = model.predict_proba(X[:, columns])
     return np.array(
         [
-            exact_stroke(group, row, side)[0]
-            for group, row, side in zip(model.predict(X), X, sides, strict=True)
+            exact_stroke(pick_group(model.classes_, p, row)[0], row, side)[0]
+            for p, row, side in zip(probabilities, X, sides, strict=True)
         ]
     )
 
@@ -256,11 +259,7 @@ def two_step_report(X, strokes, rallies, sides, folds: int) -> str:
             predicted = np.empty(len(strokes), dtype=object)
             for train, test in GroupKFold(n_splits=folds).split(X, strokes, rallies):
                 model = make().fit(X[train][:, columns], groups_of[train])
-                named = model.predict(X[test][:, columns])
-                predicted[test] = [
-                    exact_stroke(g, X[row], sides[row])[0]
-                    for g, row in zip(named, test, strict=True)
-                ]
+                predicted[test] = two_step(model, X[test], sides[test], columns)
             print(f"| {name} | {inputs} | {levels(strokes, predicted)} |")
             if inputs == "pose + ball":
                 bad[name] = sum(
@@ -284,14 +283,7 @@ def test_report(args, hand, X, strokes, sides) -> None:
         print(f"| {name} | the stroke from the pose | {levels(yt, direct)} |")
         for inputs, columns in (("pose", POSE_ONLY), ("pose + ball", slice(None))):
             model = make().fit(X[:, columns], groups_of)
-            named = np.array(
-                [
-                    exact_stroke(g, row, side)[0]
-                    for g, row, side in zip(
-                        model.predict(Xt[:, columns]), Xt, sides_t, strict=True
-                    )
-                ]
-            )
+            named = two_step(model, Xt, sides_t, columns)
             print(f"| {name} | two steps, {inputs} | {levels(yt, named)} |")
     print()
 

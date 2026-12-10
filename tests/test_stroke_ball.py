@@ -10,6 +10,7 @@ from courtvision.analytics.shot_types import (
     clock_hours,
     exact_stroke,
     hit_inputs,
+    pick_group,
 )
 
 FPS = 30.0
@@ -133,3 +134,41 @@ def test_a_hidden_wrist_takes_the_balls_side_and_without_it_is_a_backhand():
 def test_a_lob_and_a_serve_have_no_side():
     assert exact_stroke("lob", pose_features(0.0, -0.2)) == ("lob", "none")
     assert exact_stroke("serve", pose_features(0.0, 0.2)) == ("serve", "none")
+
+
+def highest(value: float) -> np.ndarray:
+    features = np.full(len(FEATURE_NAMES), np.nan)
+    features[FEATURE_NAMES.index("wrist_highest")] = value
+    return features
+
+
+def test_a_wrist_that_never_reached_the_shoulder_is_not_an_overhead():
+    classes = np.array(["lob", "overhead", "volley"])
+    likely = np.array([0.3, 0.45, 0.25])
+    assert pick_group(classes, likely, highest(-0.3)) == ("lob", 0.3)
+    assert pick_group(classes, likely, highest(0.2)) == ("overhead", 0.45)
+    assert pick_group(classes, likely, highest(np.nan)) == ("overhead", 0.45)
+
+
+def test_a_wrist_blurred_out_at_contact_is_read_a_frame_off():
+    def player(wrist_seen: bool) -> PoseFrame:
+        points = np.full((17, 2), 500.0, np.float32)
+        points[0] = (500, 400)  # nose
+        points[5], points[6] = (470, 450), (530, 450)  # shoulders
+        points[11], points[12] = (480, 600), (520, 600)  # hips
+        points[10] = (620, 520)  # right wrist, out to the right
+        scores = np.ones(17)
+        scores[10] = 1.0 if wrist_seen else 0.2
+        return PoseFrame(np.array([450.0, 380, 550, 780]), points, scores)
+
+    poses = {f: player(wrist_seen=f != HIT) for f in range(HIT - 20, HIT + 10)}
+    inputs = hit_inputs(poses, HIT, FPS, HEIGHT)
+    assert inputs[FEATURE_NAMES.index("wrist_side")] == pytest.approx(0.3)
+    assert exact_stroke("volley", inputs) == ("forehand_volley", "racket")
+
+
+def test_a_wrist_well_under_the_head_at_contact_is_not_an_overhead():
+    classes = np.array(["lob", "overhead"])
+    low = highest(0.2)  # the follow-through went high, the contact was low
+    low[FEATURE_NAMES.index("wrist_over_head")] = -0.5
+    assert pick_group(classes, np.array([0.4, 0.6]), low) == ("lob", 0.4)

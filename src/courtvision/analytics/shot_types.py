@@ -262,6 +262,13 @@ RISE_SECONDS = 0.6
 FOLLOWED_GAP_SECONDS = 0.5  # the ball unseen this long was not being followed
 FOLLOWED_MAX_SECONDS = 5.0
 CONTACT_BALL_REACH = 4  # frames from the hit to take the ball's place at contact
+SEEN_WRIST_OFFSETS = (-1, 1, -2, 2, -3, 3)  # frames tried for a seen racket wrist
+# An overhead's racket wrist reaches its shoulder's height in the swing (41 of
+# 42 labelled overheads, from -0.05 body heights over the shoulder up).
+OVERHEAD_MIN_WRIST = -0.05
+# And it is hit from above: at contact the wrist is at most this far under the
+# nose, in body heights (34 of 36 labelled overheads; no lob or ground stroke).
+OVERHEAD_MIN_CONTACT = -0.3
 
 Ball = Mapping[int, tuple[float, float]]  # frame -> the ball's (x, y), where seen
 
@@ -345,6 +352,16 @@ def hit_inputs(
     pose = hit_features(poses, hit_frame, fps, image_height, estimate, racket_hand)
     if pose is None:
         return None
+    side = FEATURE_NAMES.index("wrist_side")
+    for offset in SEEN_WRIST_OFFSETS:
+        if not np.isnan(pose[side]):
+            break
+        # The racket wrist blurs out at contact: read the pose a frame or two off.
+        near = hit_features(
+            poses, hit_frame + offset, fps, image_height, estimate, racket_hand
+        )
+        if near is not None and not np.isnan(near[side]):
+            pose = near
     contact = poses[_nearest_frame(poses, hit_frame, CONTACT_REACH)]
     around = ball_features(ball, hit_frame, fps, image_height, contact)
     return np.concatenate([pose, around])
@@ -377,6 +394,20 @@ def _racket_side(features: np.ndarray) -> float:
     side = features[FEATURE_NAMES.index("wrist_side")]
     right_handed = features[FEATURE_NAMES.index("right_wrist_hits")] != 0
     return side if right_handed else -side
+
+
+def pick_group(classes, probabilities, features: np.ndarray) -> tuple[str, float]:
+    """The model's most likely group and how likely it thinks it is, an overhead
+    ruled out where the racket wrist never came up to the shoulder or was well
+    under the head at contact."""
+    highest = features[FEATURE_NAMES.index("wrist_highest")]
+    contact = features[FEATURE_NAMES.index("wrist_over_head")]
+    allowed = np.ones(len(classes), bool)
+    low = not np.isnan(contact) and contact < OVERHEAD_MIN_CONTACT
+    if low or (not np.isnan(highest) and highest < OVERHEAD_MIN_WRIST):
+        allowed = np.array([c != "overhead" for c in classes])
+    best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
+    return str(classes[best]), float(probabilities[best])
 
 
 def exact_stroke(
