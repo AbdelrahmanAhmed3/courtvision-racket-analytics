@@ -187,3 +187,28 @@ def test_a_ball_that_climbs_high_after_the_hit_makes_it_a_lob():
 def test_a_wrist_in_front_of_the_body_is_a_backhand():
     assert exact_stroke("volley", pose_features(0.0, 0.05))[0] == "backhand_volley"
     assert exact_stroke("volley", pose_features(0.0, 0.2))[0] == "forehand_volley"
+
+
+def test_the_ball_past_the_net_before_the_hit_is_counted_in_seconds():
+    ball = {f: (500.0, 300.0 if f < 40 else 700.0) for f in range(10, HIT)}
+    features = named(ball_features(ball, HIT, FPS, HEIGHT, net_y=500.0))
+    assert features["ball_far_seconds"] == pytest.approx(1.0)
+    assert np.isnan(named(ball_features(ball, HIT, FPS, HEIGHT))["ball_far_seconds"])
+
+
+def test_the_first_hit_of_a_point_is_a_serve_and_a_hit_in_a_rally_is_not():
+    classes = np.array(["ground_stroke", "overhead", "serve"])
+    inputs = np.full(len(INPUT_NAMES), np.nan)
+    inputs[INPUT_NAMES.index("wrist_over_head")] = -0.3
+    inputs[INPUT_NAMES.index("ball_far_seconds")] = 0.0
+    assert pick_group(classes, np.array([0.6, 0.1, 0.3]), inputs) == ("serve", 0.6)
+    inputs[INPUT_NAMES.index("ball_far_seconds")] = 2.0
+    assert pick_group(classes, np.array([0.3, 0.1, 0.6]), inputs)[0] == "ground_stroke"
+
+
+def test_an_overhead_with_no_rally_before_it_is_not_a_serve():
+    classes = np.array(["overhead", "serve"])
+    inputs = np.full(len(INPUT_NAMES), np.nan)
+    inputs[INPUT_NAMES.index("wrist_over_head")] = 0.1
+    inputs[INPUT_NAMES.index("ball_far_seconds")] = 0.0
+    assert pick_group(classes, np.array([0.7, 0.3]), inputs)[0] == "overhead"
