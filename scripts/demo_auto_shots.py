@@ -78,6 +78,7 @@ from courtvision.analytics.ball_events import (  # noqa: E402
     candidate_features,
     detect_ball_events,
 )
+from courtvision.analytics.ball_on_feet import drop_ball_on_feet  # noqa: E402
 from courtvision.analytics.hidden_hits import (  # noqa: E402
     MIN_TURN_DEGREES,
     hidden_ball_hits,
@@ -178,6 +179,16 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=MIN_TURN_DEGREES,
         help="Degrees the ball must turn for a hidden-ball hit.",
+    )
+    parser.add_argument(
+        "--drop-shoes",
+        action="store_true",
+        help="Drop ball points that stay on a player's feet: a shoe, not the ball.",
+    )
+    parser.add_argument(
+        "--hits-file",
+        help="Use these hits, not the ones found here: a JSON list of "
+        "[frame, pose track ID], as a hit model trial writes (#115).",
     )
     return parser.parse_args()
 
@@ -291,6 +302,8 @@ def main() -> None:
     ball = ball_track(args, stem, crop)
     event_model = EventModel.load(args.event_model) if args.event_model else None
     players = tracked_players(args, fps)
+    if args.drop_shoes:
+        ball = drop_ball_on_feet(ball, players, fps)
     impacts = [
         (e.frame, e.track_id)
         for e in detect_ball_events(
@@ -347,6 +360,8 @@ def main() -> None:
             if not any(t == track_id and abs(f - frame) < apart for f, t in found)
         ]
         found.sort()
+    if args.hits_file:
+        found = [tuple(hit) for hit in json.loads(Path(args.hits_file).read_text())]
     found = one_hit_per_turn(found, speeds, round(TEAM_APART_SECONDS * fps))
     rallies = []
     if args.rallies_only:
