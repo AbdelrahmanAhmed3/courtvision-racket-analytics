@@ -240,7 +240,14 @@ def pick_stroke(
         ruled_out = BACKHAND_SIDE if side > 0 else FOREHAND_SIDE
         allowed = np.array([c not in ruled_out for c in classes])
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
-    return str(classes[best]), float(probabilities[best]), source
+    group, likely = str(classes[best]), float(probabilities[best])
+    climbs = len(features) == len(INPUT_NAMES) and (
+        features[INPUT_NAMES.index("ball_rise")] >= LOB_MIN_RISE
+    )
+    if climbs and group != "overhead" and "lob" in classes:
+        lob = float(probabilities[list(classes).index("lob")])
+        return "lob", max(lob, likely)
+    return group, likely, source
 
 
 # What the ball does around a hit (#117). Several strokes are told apart by the
@@ -269,6 +276,15 @@ OVERHEAD_MIN_WRIST = -0.05
 # And it is hit from above: at contact the wrist is at most this far under the
 # nose, in body heights (34 of 36 labelled overheads; no lob or ground stroke).
 OVERHEAD_MIN_CONTACT = -0.3
+# A lob climbs: the ball up this share of the picture within RISE_SECONDS of a
+# hit that is not an overhead (8 of 14 labelled lobs with the ball seen, 1 of
+# 60 other ground strokes, volleys and serves).
+LOB_MIN_RISE = 0.4
+# A forehand's wrist is out on the racket side by at least this, in body
+# heights. The arm hangs on that side, so a wrist only just past the centre
+# line is in front of the body: a backhand (labelled ground strokes and
+# volleys: backhands up to 0.16, all but one under 0.05; forehands from 0.15).
+FOREHAND_MIN_SIDE = 0.13
 
 Ball = Mapping[int, tuple[float, float]]  # frame -> the ball's (x, y), where seen
 
@@ -407,7 +423,14 @@ def pick_group(classes, probabilities, features: np.ndarray) -> tuple[str, float
     if low or (not np.isnan(highest) and highest < OVERHEAD_MIN_WRIST):
         allowed = np.array([c != "overhead" for c in classes])
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
-    return str(classes[best]), float(probabilities[best])
+    group, likely = str(classes[best]), float(probabilities[best])
+    climbs = len(features) == len(INPUT_NAMES) and (
+        features[INPUT_NAMES.index("ball_rise")] >= LOB_MIN_RISE
+    )
+    if climbs and group != "overhead" and "lob" in classes:
+        lob = float(probabilities[list(classes).index("lob")])
+        return "lob", max(lob, likely)
+    return group, likely
 
 
 def exact_stroke(
@@ -428,10 +451,11 @@ def exact_stroke(
         side, source = (ball if right_handed else -ball), "ball"
     if np.isnan(side):
         side, source = -1.0, "hidden"
+    forehand = side >= (FOREHAND_MIN_SIDE if source == "racket" else 0.0)
     if group == "ground_stroke":
-        return ("forehand" if side > 0 else "backhand"), source
+        return ("forehand" if forehand else "backhand"), source
     if group == "volley":
-        return ("forehand_volley" if side > 0 else "backhand_volley"), source
+        return ("forehand_volley" if forehand else "backhand_volley"), source
     if group == "overhead":
         hours = clock_hours(features)
         if np.isnan(hours):
