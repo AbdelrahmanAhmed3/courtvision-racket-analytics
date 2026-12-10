@@ -240,14 +240,7 @@ def pick_stroke(
         ruled_out = BACKHAND_SIDE if side > 0 else FOREHAND_SIDE
         allowed = np.array([c not in ruled_out for c in classes])
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
-    group, likely = str(classes[best]), float(probabilities[best])
-    climbs = len(features) == len(INPUT_NAMES) and (
-        features[INPUT_NAMES.index("ball_rise")] >= LOB_MIN_RISE
-    )
-    if climbs and group != "overhead" and "lob" in classes:
-        lob = float(probabilities[list(classes).index("lob")])
-        return "lob", max(lob, likely)
-    return group, likely, source
+    return str(classes[best]), float(probabilities[best]), source
 
 
 # What the ball does around a hit (#117). Several strokes are told apart by the
@@ -261,6 +254,7 @@ BALL_FEATURE_NAMES = (
     "ball_in_speed",
     "ball_followed",  # seconds the ball was followed up to the hit, to a maximum
     "ball_over_head",  # the ball above the nose at contact, body heights
+    "ball_far_seconds",  # seconds of the last FAR_SECONDS the ball was past the net
 )
 INPUT_NAMES = FEATURE_NAMES + BALL_FEATURE_NAMES
 BALL_REACH_SECONDS = 0.4  # how far from the hit the ball's path is looked for
@@ -268,6 +262,7 @@ BALL_PATH_POINTS = 5  # seen positions a direction is measured over
 RISE_SECONDS = 0.6
 FOLLOWED_GAP_SECONDS = 0.5  # the ball unseen this long was not being followed
 FOLLOWED_MAX_SECONDS = 5.0
+FAR_SECONDS = 4.0
 CONTACT_BALL_REACH = 4  # frames from the hit to take the ball's place at contact
 SEEN_WRIST_OFFSETS = (-1, 1, -2, 2, -3, 3)  # frames tried for a seen racket wrist
 # An overhead's racket wrist reaches its shoulder's height in the swing (41 of
@@ -285,6 +280,12 @@ LOB_MIN_RISE = 0.4
 # line is in front of the body: a backhand (labelled ground strokes and
 # volleys: backhands up to 0.16, all but one under 0.05; forehands from 0.15).
 FOREHAND_MIN_SIDE = 0.13
+# A serve is the first hit of a point: the ball was not past the net for more
+# than this of the FAR_SECONDS before it (all 10 labelled phone serves, and the
+# 5 on the edited test video counted from its cuts; 1 of 107 other hits), and
+# the wrist is not up at the head (that one: an overhead).
+SERVE_MAX_FAR_SECONDS = 0.3
+SERVE_MAX_WRIST = -0.1
 
 Ball = Mapping[int, tuple[float, float]]  # frame -> the ball's (x, y), where seen
 
@@ -295,9 +296,11 @@ def ball_features(
     fps: float,
     image_height: int,
     contact: PoseFrame | None = None,
+    net_y: float | None = None,
 ) -> np.ndarray:
     """The ball's features around a hit, in the order of BALL_FEATURE_NAMES; nan
-    where the ball was not seen. ``contact`` is the hitter's pose at the hit."""
+    where the ball was not seen. ``contact`` is the hitter's pose at the hit,
+    ``net_y`` the foot of the net in the picture."""
     features = dict.fromkeys(BALL_FEATURE_NAMES, np.nan)
     if not ball:
         return np.array([features[name] for name in BALL_FEATURE_NAMES])
@@ -327,6 +330,11 @@ def ball_features(
             up = contact.points[NOSE][1] - at[1]
             features["ball_over_head"] = float(up / _box_height(contact))
     features["ball_followed"] = _followed_seconds(ball, hit_frame, fps)
+    if net_y is not None:
+        back = range(hit_frame - round(FAR_SECONDS * fps), hit_frame)
+        features["ball_far_seconds"] = (
+            sum(ball[f][1] < net_y for f in back if f in ball) / fps
+        )
     return np.array([features[name] for name in BALL_FEATURE_NAMES])
 
 
@@ -379,7 +387,11 @@ def hit_inputs(
         if near is not None and not np.isnan(near[side]):
             pose = near
     contact = poses[_nearest_frame(poses, hit_frame, CONTACT_REACH)]
-    around = ball_features(ball, hit_frame, fps, image_height, contact)
+    net_y = None
+    if estimate is not None:  # the middle of the net, as court_depth's 0.5
+        net = estimate.template_to_image @ np.array([0.5, 0.5, 1.0])
+        net_y = float(net[1] / net[2])
+    around = ball_features(ball, hit_frame, fps, image_height, contact, net_y)
     return np.concatenate([pose, around])
 
 
@@ -422,11 +434,17 @@ def pick_group(classes, probabilities, features: np.ndarray) -> tuple[str, float
     low = not np.isnan(contact) and contact < OVERHEAD_MIN_CONTACT
     if low or (not np.isnan(highest) and highest < OVERHEAD_MIN_WRIST):
         allowed = np.array([c != "overhead" for c in classes])
+    with_ball = len(features) == len(INPUT_NAMES)
+    far = features[INPUT_NAMES.index("ball_far_seconds")] if with_ball else np.nan
+    if not np.isnan(far) and "serve" in classes:
+        serve = list(classes).index("serve")
+        if far >= SERVE_MAX_FAR_SECONDS:
+            allowed[serve] = False  # a rally was on: not the first hit
+        elif not contact > SERVE_MAX_WRIST:
+            return "serve", float(max(probabilities[serve], probabilities.max()))
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
     group, likely = str(classes[best]), float(probabilities[best])
-    climbs = len(features) == len(INPUT_NAMES) and (
-        features[INPUT_NAMES.index("ball_rise")] >= LOB_MIN_RISE
-    )
+    climbs = with_ball and (features[INPUT_NAMES.index("ball_rise")] >= LOB_MIN_RISE)
     if climbs and group != "overhead" and "lob" in classes:
         lob = float(probabilities[list(classes).index("lob")])
         return "lob", max(lob, likely)
