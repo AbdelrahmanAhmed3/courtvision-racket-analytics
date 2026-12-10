@@ -105,6 +105,9 @@ REACH = 6  # frames between the ball's impact and the swing peak; a wrist peaks
 # On IMG_1100's rallies, 2.5 kept 5 real hits of 8 more (17 of 21 real in all).
 STRONG_SWING = 2.5
 HIT_APART_SECONDS = 0.3  # a hidden-ball hit this close to a found one is the same
+# Two hits by the near team closer than this are one hit found twice: on the
+# labelled phone clips the near team's hits are at least 1.2 s apart.
+TEAM_APART_SECONDS = 0.8
 CHECK_BEFORE, CHECK_AFTER = 1.0, 0.7  # seconds of each check clip around the hit
 CHECK_SLOWER = 2  # check clips play at half speed
 
@@ -237,6 +240,24 @@ def tracked_players(args, fps: float) -> dict:
     return replay_tracker(FixedCountTracker, boxes, range(args.start, args.end), fps)
 
 
+def one_hit_per_turn(found, speeds, apart: int) -> list[tuple[int, int]]:
+    """The hits with those found twice merged: of hits less than apart frames
+    from the one before, the one whose player swung fastest is kept."""
+
+    def swing(hit) -> float:
+        frame, track_id = hit
+        speed = speeds.get(track_id, {})
+        return max(speed.get(f, 0.0) for f in range(frame - REACH, frame + REACH + 1))
+
+    groups: list[list[tuple[int, int]]] = []
+    for hit in sorted(found):
+        if groups and hit[0] - groups[-1][-1][0] < apart:
+            groups[-1].append(hit)
+        else:
+            groups.append([hit])
+    return [max(group, key=swing) for group in groups]
+
+
 def side_player(by_track, track_id: int, frame: int, width: int) -> int | None:
     """P1 if the hitter is the left of the two near players at the hit, else P2."""
     at = {
@@ -326,6 +347,7 @@ def main() -> None:
             if not any(t == track_id and abs(f - frame) < apart for f, t in found)
         ]
         found.sort()
+    found = one_hit_per_turn(found, speeds, round(TEAM_APART_SECONDS * fps))
     rallies = []
     if args.rallies_only:
         rallies = [
