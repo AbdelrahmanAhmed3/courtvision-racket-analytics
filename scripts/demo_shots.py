@@ -47,6 +47,7 @@ from courtvision.analytics.shot_types import (  # noqa: E402
     exact_stroke,
     hit_features,
     hit_inputs,
+    pick_group,
     pick_stroke,
 )
 from courtvision.evaluation.court import court_estimate  # noqa: E402
@@ -58,6 +59,7 @@ from courtvision.evaluation.labels import (  # noqa: E402
 )
 
 OUTPUT_DIR = REPO_ROOT / "outputs" / "demo"
+GROUP_FRAMES = (-2, -1, 1, 2)  # frames around the hit the group is averaged over
 CAPTION_SECONDS = 1.2
 OUTPUT_WIDTH = 1280  # the overlay is scaled to this width
 # COCO skeleton: pairs of body points to join.
@@ -139,14 +141,16 @@ def predict_stroke(model, poses, frame: int, video, estimate, ball) -> dict:
     contact = poses[min(poses, key=lambda f: abs(f - frame))]
     side = ball_side(contact, ball_x(ball, frame))
     if two_step:  # the group by the model, the stroke inside it by the rules
-        best = int(np.argmax(probabilities))
-        group = str(model["model"].classes_[best])
+        # Averaged over the frames around the hit: one frame off can flip it.
+        around = [
+            hit_inputs(poses, frame + o, video.fps, video.height, estimate, ball)
+            for o in GROUP_FRAMES
+        ]
+        around = np.array([row for row in around if row is not None] + [features])
+        probabilities = model["model"].predict_proba(around).mean(axis=0)
+        group, confidence = pick_group(model["model"].classes_, probabilities, features)
         stroke, side_from = exact_stroke(group, features, side)
-        return {
-            "stroke": stroke,
-            "confidence": float(probabilities[best]),
-            "side_from": side_from,
-        }
+        return {"stroke": stroke, "confidence": confidence, "side_from": side_from}
     stroke, confidence, side_from = pick_stroke(
         model["model"].classes_, probabilities, features, side
     )
