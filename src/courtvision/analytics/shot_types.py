@@ -286,6 +286,20 @@ FOREHAND_MIN_SIDE = 0.13
 # the wrist is not up at the head (that one: an overhead).
 SERVE_MAX_FAR_SECONDS = 0.3
 SERVE_MAX_WRIST = -0.1
+# A volley is hit before the ball bounces, and a serve starts the point: a
+# bounce found this close before the hit rules both out. The event model's
+# bounces came this close before 0 of 27 labelled volleys on the phone clips
+# and 1 of 12 on the test video, and before about half the ground strokes and
+# lobs. No bounce found says little: half the real ones are missed.
+BOUNCE_BEFORE_SECONDS = 1.0
+OWN_HIT_FRAMES = 4  # a bounce this close to the hit is the hit itself, misread
+
+
+def bounce_seconds(bounces, hit_frame: int, fps: float) -> float:
+    """Seconds from the last bounce found before a hit to the hit; nan if none."""
+    before = [f for f in bounces if f < hit_frame - OWN_HIT_FRAMES]
+    return (hit_frame - max(before)) / fps if before else np.nan
+
 
 Ball = Mapping[int, tuple[float, float]]  # frame -> the ball's (x, y), where seen
 
@@ -424,23 +438,30 @@ def _racket_side(features: np.ndarray) -> float:
     return side if right_handed else -side
 
 
-def pick_group(classes, probabilities, features: np.ndarray) -> tuple[str, float]:
-    """The model's most likely group and how likely it thinks it is, an overhead
-    ruled out where the racket wrist never came up to the shoulder or was well
-    under the head at contact."""
+def pick_group(
+    classes, probabilities, features: np.ndarray, bounce: float = np.nan
+) -> tuple[str, float]:
+    """The model's most likely group and how likely it thinks it is, after a
+    player's rules: no overhead where the racket wrist never came up to the
+    shoulder or was well under the head at contact; no volley or serve where
+    the ball bounced just before (``bounce``, from bounce_seconds); a serve
+    where no rally was on; a lob where the ball climbs."""
     highest = features[FEATURE_NAMES.index("wrist_highest")]
     contact = features[FEATURE_NAMES.index("wrist_over_head")]
     allowed = np.ones(len(classes), bool)
+    bounced = not np.isnan(bounce) and bounce <= BOUNCE_BEFORE_SECONDS
+    if bounced:
+        allowed = np.array([c not in ("volley", "serve") for c in classes])
     low = not np.isnan(contact) and contact < OVERHEAD_MIN_CONTACT
     if low or (not np.isnan(highest) and highest < OVERHEAD_MIN_WRIST):
-        allowed = np.array([c != "overhead" for c in classes])
+        allowed &= np.array([c != "overhead" for c in classes])
     with_ball = len(features) == len(INPUT_NAMES)
     far = features[INPUT_NAMES.index("ball_far_seconds")] if with_ball else np.nan
     if not np.isnan(far) and "serve" in classes:
         serve = list(classes).index("serve")
         if far >= SERVE_MAX_FAR_SECONDS:
             allowed[serve] = False  # a rally was on: not the first hit
-        elif not contact > SERVE_MAX_WRIST:
+        elif not contact > SERVE_MAX_WRIST and not bounced:
             return "serve", float(max(probabilities[serve], probabilities.max()))
     best = int(np.argmax(np.where(allowed, probabilities, -1.0)))
     group, likely = str(classes[best]), float(probabilities[best])
