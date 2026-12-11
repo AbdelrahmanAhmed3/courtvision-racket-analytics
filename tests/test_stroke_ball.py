@@ -7,6 +7,7 @@ from courtvision.analytics.shot_types import (
     INPUT_NAMES,
     PoseFrame,
     ball_features,
+    bounce_seconds,
     clock_hours,
     exact_stroke,
     hit_inputs,
@@ -212,3 +213,18 @@ def test_an_overhead_with_no_rally_before_it_is_not_a_serve():
     inputs[INPUT_NAMES.index("wrist_over_head")] = 0.1
     inputs[INPUT_NAMES.index("ball_far_seconds")] = 0.0
     assert pick_group(classes, np.array([0.7, 0.3]), inputs)[0] == "overhead"
+
+
+def test_a_bounce_just_before_the_hit_rules_out_a_volley_and_a_serve():
+    classes = np.array(["ground_stroke", "serve", "volley"])
+    inputs = np.full(len(INPUT_NAMES), np.nan)
+    likely = np.array([0.2, 0.3, 0.5])
+    assert pick_group(classes, likely, inputs)[0] == "volley"
+    assert pick_group(classes, likely, inputs, bounce=0.5) == ("ground_stroke", 0.2)
+    assert pick_group(classes, likely, inputs, bounce=2.5)[0] == "volley"
+
+
+def test_the_last_bounce_before_a_hit_is_timed_and_the_hit_itself_left_out():
+    assert bounce_seconds([40, 70, 130], HIT, FPS) == pytest.approx(1.0)
+    assert np.isnan(bounce_seconds([98, 130], HIT, FPS))  # the hit, read as a bounce
+    assert np.isnan(bounce_seconds([], HIT, FPS))

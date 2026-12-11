@@ -309,13 +309,9 @@ def main() -> None:
     players = tracked_players(args, fps)
     if args.drop_shoes:
         ball = drop_ball_on_feet(ball, players, fps)
-    impacts = [
-        (e.frame, e.track_id)
-        for e in detect_ball_events(
-            ball, players, estimate, fps, height, model=event_model
-        )
-        if e.kind == "impact"
-    ]
+    events = detect_ball_events(ball, players, estimate, fps, height, model=event_model)
+    impacts = [(e.frame, e.track_id) for e in events if e.kind == "impact"]
+    bounces = [e.frame for e in events if e.kind == "bounce"]
 
     pose = load_pose(stem)
     span = SimpleNamespace(start=args.start, end=args.end)
@@ -385,7 +381,7 @@ def main() -> None:
         player = side_player(by_track, track_id, frame, width)
         hit = {"frame": frame, "player": player or 0, "label": None}
         hit |= predict_stroke(
-            model, by_track[track_id], frame, video, estimate, ball_at
+            model, by_track[track_id], frame, video, estimate, ball_at, bounces
         )
         hits.append(hit)
 

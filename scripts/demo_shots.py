@@ -44,6 +44,7 @@ from courtvision.analytics.shot_types import (  # noqa: E402
     INPUT_NAMES,
     MIN_SCORE,
     ball_side,
+    bounce_seconds,
     exact_stroke,
     hit_features,
     hit_inputs,
@@ -123,12 +124,12 @@ def predict_hits(labels, pose, model, ball=None) -> tuple[list[dict], dict]:
     return hits, skeletons
 
 
-def predict_stroke(model, poses, frame: int, video, estimate, ball) -> dict:
+def predict_stroke(model, poses, frame: int, video, estimate, ball, bounces=()) -> dict:
     """The hitter's stroke, how likely the model thinks it is, and what said which
     side of the body it was on (pick_stroke); empty if no pose is near the hit.
 
     ``video`` has the clip's fps and height; ``ball`` maps frame to the ball's
-    (x, y), or is None.
+    (x, y), or is None; ``bounces`` are the frames of the bounces found.
     """
     two_step = len(model["features"]) == len(INPUT_NAMES)
     if two_step:
@@ -148,7 +149,12 @@ def predict_stroke(model, poses, frame: int, video, estimate, ball) -> dict:
         ]
         around = np.array([row for row in around if row is not None] + [features])
         probabilities = model["model"].predict_proba(around).mean(axis=0)
-        group, confidence = pick_group(model["model"].classes_, probabilities, features)
+        group, confidence = pick_group(
+            model["model"].classes_,
+            probabilities,
+            features,
+            bounce_seconds(bounces, frame, video.fps),
+        )
         stroke, side_from = exact_stroke(group, features, side)
         return {"stroke": stroke, "confidence": confidence, "side_from": side_from}
     stroke, confidence, side_from = pick_stroke(
