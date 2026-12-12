@@ -126,12 +126,65 @@ and the event model (trained on a broadcast padel video) were also never trained
 on this view. The sound of the hit was considered and dropped: the next courts'
 hits sound the same.
 
+## Two steps, with the ball (#117, 2026-12-12)
+
+The stroke is now named in two steps. A small model picks the group (serve,
+ground stroke, volley, overhead, lob) from the pose and eight inputs from the
+ball's path. A player's rules then name the stroke inside the group:
+
+- a ball that climbs after the hit is a lob;
+- a bounce just before the hit rules out a volley and a serve;
+- a serve is the first hit of a point: the ball was not past the net before it;
+- an overhead needs the racket wrist up at contact, and is named by where the
+  wrist is around the head, as on a clock: rulo 11, smash 12, bandeja 1 to 2,
+  vibora 2 to 3, mirrored for a left-hander;
+- forehand or backhand by the side of the body the racket wrist is on.
+
+One blurred frame no longer decides: a hidden wrist is read from a nearby
+frame, and the group is averaged over five frames around the hit.
+
+Scores are right / close / bad. Close is the same group (vibora for bandeja);
+bad is another group, or forehand for backhand. Random forest, at the labelled
+hit moments unless said:
+
+| Test | Before (pose, stroke directly) | Two steps, pose + ball |
+| --- | --- | --- |
+| IMG_1100, 20 hits, trained on the other phone clips | 9 / 6 / 5 | 16 / 1 / 3 |
+| Phone clips and IMG_1100, 79 hits, rallies held out | not run | 53 / 6 / 20 |
+| Another court, clip 1, 33 hits | 17 / 2 / 14 | 19 / 4 / 10 |
+| Another court, clip 2, 25 hits | 13 / 3 / 9 | 12 / 5 / 8 |
+| Clip 2 in the demo, at the hits it found itself, 25 hits | 14 / 1 / 10 | 15 / 4 / 6 |
+
+The other court is a public video that is not in the repo: its hits were
+checked by eye, and each clip was scored by models that never saw it.
+
+**How far to trust these.** The rules' thresholds were chosen with the phone
+clips and clip 1 in view, so those rows flatter the new model. Clip 2 was
+checked afterwards and nothing was tuned on it: there the gain is fewer bad
+misses in the demo (6 against 10), with about the same number exactly right.
+Retraining with another seed moves any row by 2 to 3 hits.
+
+What did not work:
+
+- **The bounce rule off the phone clips.** It moved the phone clips from
+  33 / 5 / 21 to 37 / 5 / 17, where the event model was trained, and changed
+  nothing on IMG_1100 or the other court: the event model finds about half the
+  real bounces.
+- **Serves on an edited video.** A cut just before a serve hides the gap in the
+  ball's path that the rule reads, so serves are not judged on the other court.
+- **High volley against vibora.** Both are hit with the wrist at about 3
+  o'clock, at shoulder height. A rule on the arm's direction gained two hits on
+  clip 2 and lost one on clip 1, inside the noise, and was dropped.
+- **Bajada.** Nothing yet says the ball came off the glass.
+
+The demo's caption rule stays: overheads are still shown as "overhead" only,
+since most of the remaining close misses are one overhead named for another.
+
 ## Next
 
 - More labelled strokes, about 300 near hits, to learn ground strokes, lobs and
   the rare strokes.
 - The event model trained on the phone clips (#94).
-- Volley or ground stroke from whether the ball bounced on the hitter's side
-  before the hit, and the contact point from the ball's path through the frames
-  where it is hidden.
+- More labelled high volleys and viboras, and a signal for the glass (bajada).
+- The contact point from the ball's path through the frames where it is hidden.
 - Shot types in `shots.csv`, the report and the PDF (#62).
